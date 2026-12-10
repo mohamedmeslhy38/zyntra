@@ -409,3 +409,35 @@ revoke execute on function zyntra.admin_make_code(uuid,int,int) from anon, authe
 revoke execute on function zyntra.code_valid_days() from anon, authenticated;
 
 select 'console v2 ready' as status;
+
+-- ---------- 17) owner full backup (Excel) ----------
+create or replace function zyntra.admin_backup() returns json
+language plpgsql security definer set search_path = public, auth as $$
+declare r json;
+begin
+  if not zyntra.is_super() then raise exception 'not_allowed'; end if;
+  select json_build_object(
+    'taken_at', now(),
+    'tenants',    (select coalesce(json_agg(x order by x.created_at), '[]'::json) from zyntra.tenants x),
+    'settings',   (select coalesce(json_agg(x), '[]'::json) from zyntra.settings x),
+    'members',    (select coalesce(json_agg(x order by x.created_at), '[]'::json) from (select id, tenant_id, name, role, email, phone, active, created_at from zyntra.members) x),
+    'students',   (select coalesce(json_agg(x), '[]'::json) from zyntra.students x),
+    'groups',     (select coalesce(json_agg(x), '[]'::json) from zyntra.groups x),
+    'enrollments',(select coalesce(json_agg(x), '[]'::json) from zyntra.enrollments x),
+    'sessions',   (select coalesce(json_agg(x), '[]'::json) from zyntra.sessions x),
+    'attendance', (select coalesce(json_agg(x), '[]'::json) from zyntra.attendance x),
+    'payments',   (select coalesce(json_agg(x), '[]'::json) from zyntra.payments x),
+    'expenses',   (select coalesce(json_agg(x), '[]'::json) from zyntra.expenses x),
+    'salaries',   (select coalesce(json_agg(x), '[]'::json) from zyntra.salaries x),
+    'exams',      (select coalesce(json_agg(x), '[]'::json) from zyntra.exams x),
+    'exam_scores',(select coalesce(json_agg(x), '[]'::json) from zyntra.exam_scores x),
+    'invites',    (select coalesce(json_agg(x), '[]'::json) from (select id, tenant_id, code, role, status, months, days_valid, created_at, expires_at, used_at, used_by_email from zyntra.invites) x),
+    'activity',   (select coalesce(json_agg(x), '[]'::json) from zyntra.activity x),
+    'admin_log',  (select coalesce(json_agg(x), '[]'::json) from zyntra.admin_log x)
+  ) into r;
+  return r;
+end $$;
+grant execute on function zyntra.admin_backup() to authenticated;
+revoke all on function zyntra.admin_backup() from anon;
+
+select 'backup rpc ready' as status;

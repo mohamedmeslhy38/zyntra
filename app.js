@@ -427,6 +427,90 @@ function pickCsv(cb) {
   };
   inp.click();
 }
+
+/* ============================================================
+   Excel (.xlsx) — تصدير واستيراد حقيقي بـSheetJS
+   ============================================================ */
+const XL = {
+  ok() { return typeof XLSX !== 'undefined'; },
+  cell(v) {
+    if (v === null || v === undefined || v === '') return '';
+    if (typeof v === 'number' || typeof v === 'boolean') return v;
+    const t = String(v);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return { t: 'd', v: new Date(t + 'T00:00:00Z'), z: 'yyyy-mm-dd' };
+    if (/^-?\d+(\.\d+)?$/.test(t) && t.length <= 12) return Number(t);
+    return t;
+  },
+  ws(header, rows) {
+    const aoa = [header.slice(), ...(rows || []).map(r => r.map(v => XL.cell(v)))];
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols'] = header.map((h, i) => {
+      let w = String(h).length + 5;
+      for (let k = 1; k < aoa.length && k < 300; k++) {
+        const c = aoa[k][i];
+        const txt = (c && typeof c === 'object') ? String(c.v) : String(c == null ? '' : c);
+        w = Math.max(w, txt.length + 2);
+      }
+      return { wch: Math.min(44, Math.max(10, w)) };
+    });
+    return ws;
+  },
+  book(sheets) {
+    const wb = XLSX.utils.book_new();
+    const used = {};
+    (sheets || []).forEach(sh => {
+      let nm = String(sh.name || 'ورقة').replace(/[\\\/\?\*\[\]:]/g, ' ').trim().slice(0, 28) || 'ورقة';
+      if (used[nm]) { used[nm]++; nm = nm.slice(0, 26) + ' ' + used[nm]; } else used[nm] = 1;
+      XLSX.utils.book_append_sheet(wb, XL.ws(sh.header, sh.rows || []), nm);
+    });
+    wb.Workbook = { Views: [{ RTL: true }] };
+    return wb;
+  },
+  save(name, sheets) {
+    if (!XL.ok()) return toast('أداة Excel لسه بتحمّل — جرّب تاني بعد لحظة', 'bad');
+    try { XLSX.writeFile(XL.book(sheets), name); toast('تم تنزيل الملف', 'ok'); }
+    catch (e) { console.error(e); toast('تعذّر إنشاء الملف', 'bad'); }
+  }
+};
+function pickSheet(cb) {
+  const inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = '.xlsx,.xls,.csv,text/csv';
+  inp.onchange = () => {
+    const f = inp.files && inp.files[0];
+    if (!f) return;
+    const nm = String(f.name || '').toLowerCase();
+    const rd = new FileReader();
+    if (nm.endsWith('.csv')) {
+      rd.onload = () => { try { cb(parseCsv(String(rd.result))); } catch (e) { toast('الملف مش مقروء', 'bad'); } };
+      rd.readAsText(f, 'utf-8');
+    } else {
+      rd.onload = () => {
+        try {
+          const wb = XLSX.read(new Uint8Array(rd.result), { type: 'array', cellDates: true });
+          const ws = wb.Sheets[wb.SheetNames[0]];
+          const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
+          cb(aoa.filter(r => r.some(x => String(x == null ? '' : x).trim() !== '')));
+        } catch (e) { console.error(e); toast('الملف مش مقروء — لازم يكون Excel أو CSV', 'bad'); }
+      };
+      rd.readAsArrayBuffer(f);
+    }
+  };
+  inp.click();
+}
+function dateCell(v) {
+  if (!v) return '';
+  if (v instanceof Date) return v.toISOString().slice(0, 10);
+  const t = String(v).trim();
+  let m = t.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+  if (m) return m[3] + '-' + String(m[2]).padStart(2, '0') + '-' + String(m[1]).padStart(2, '0');
+  if (/^\d{4}-\d{1,2}-\d{1,2}/.test(t)) { const x = t.slice(0, 10).split('-'); return x[0] + '-' + String(x[1]).padStart(2, '0') + '-' + String(x[2]).padStart(2, '0'); }
+  return '';
+}
+function numCell(v) {
+  const t = String(v == null ? '' : v).replace(/[^\d.\-]/g, '');
+  const x = Number(t);
+  return isFinite(x) ? x : NaN;
+}
 const H = {
   name: ['الاسم', 'name', 'الطالب'], code: ['الكود', 'code'],
   phone: ['الموبايل', 'الهاتف', 'phone'], parent_name: ['ولي الأمر', 'parent_name'],
@@ -551,15 +635,17 @@ async function viewStudents() {
   $('#cardsBtn').onclick = () => printCards();
   $('#expSt').onclick = () => {
     const list = filtered();
-    csvDownload('students-' + todayISO() + '.csv',
-      ['الاسم', 'الكود', 'الموبايل', 'ولي الأمر', 'موبايل ولي الأمر', 'الصف', 'المجموعات', 'ملاحظات'],
-      list.map(s => [s.name, s.code, s.phone || '', s.parent_name || '', s.parent_phone || '', yName(s.year_id), groupsOfStudent(s.id).map(g => g.name).join(' | '), s.notes || '']));
+    if (!list.length) return toast('مفيش طلاب للتصدير', 'bad');
+    XL.save('students-' + todayISO() + '.xlsx', [{
+      name: 'الطلاب',
+      header: ['الاسم', 'الكود', 'الموبايل', 'ولي الأمر', 'موبايل ولي الأمر', 'الصف', 'المجموعات', 'الحالة', 'ملاحظات', 'تاريخ الإضافة'],
+      rows: list.map(s => [s.name, s.code, s.phone || '', s.parent_name || '', s.parent_phone || '', yName(s.year_id), groupsOfStudent(s.id).map(g => g.name).join(' | '), s.active === false ? 'موقوف' : 'نشط', s.notes || '', s.created_at ? String(s.created_at).slice(0, 10) : ''])
+    }]);
     toast('تم تصدير ' + list.length + ' طالب', 'ok');
   };
-  $('#impSt') && ($('#impSt').onclick = () => pickCsv(text => importStudents(text)));
-  function importStudents(text) {
-    let rows;
-    try { rows = parseCsv(text); } catch (e) { return toast('الملف مش مقروء', 'bad'); }
+  $('#impSt') && ($('#impSt').onclick = () => pickSheet(rows => importStudents(rows)));
+  function importStudents(rows) {
+    rows = (rows || []).filter(r => r && r.some(x => String(x == null ? '' : x).trim() !== ''));
     if (rows.length < 2) return toast('الملف فاضي', 'bad');
     const ix = colIndex(rows[0]);
     if (ix.name < 0) return toast('لازم عمود "الاسم" في أول صف', 'bad');
@@ -574,10 +660,12 @@ async function viewStudents() {
       };
     }).filter(x => x.name);
     if (!data.length) return toast('مفيش صفوف فيها اسم', 'bad');
+    const skipped = rows.length - 1 - data.length;
     const m = modal(`
       <div class="modal-head"><h3>استيراد ${data.length} طالب</h3><button class="x" data-close>×</button></div>
       <div class="modal-body">
         <p class="muted small" style="margin:0 0 10px">هيتضافوا للسنتر. لو فيه عمود "المجموعة" هيتسجلوا فيها أوتوماتيك.</p>
+        ${skipped > 0 ? '<p class="small" style="color:#dc2626;margin:0 0 10px">' + skipped + ' صف اتجاهل لأن مفيش فيه اسم.</p>' : ''}
         <div class="tbl-wrap" style="max-height:220px;overflow:auto"><table class="tbl"><thead><tr><th>الاسم</th><th>الكود</th><th>الصف</th><th>المجموعة</th></tr></thead><tbody>
         ${data.slice(0, 40).map(x => `<tr><td>${esc(x.name)}</td><td class="small">${esc(x.code)}</td><td class="small">${esc(x.year_id ? yName(x.year_id) : '—')}</td><td class="small">${esc(x.group || '—')}</td></tr>`).join('')}
         </tbody></table></div>
@@ -801,9 +889,11 @@ async function viewAttendance() {
     const studs = studentsOfGroup(ATT.group);
     if (!studs.length) return toast('مفيش طلاب في المجموعة', 'bad');
     const L = { present: 'حاضر', late: 'متأخر', absent: 'غايب' };
-    csvDownload('attendance-' + (g ? g.name : 'group') + '-' + ATT.date + '.csv',
-      ['الطالب', 'الكود', 'المجموعة', 'التاريخ', 'الحالة'],
-      studs.map(s => [s.name, s.code, g ? g.name : '', ATT.date, L[ATT.marks[s.id]] || 'لم يسجل']));
+    XL.save('attendance-' + (g ? g.name : 'group') + '-' + ATT.date + '.xlsx', [{
+      name: 'الحضور',
+      header: ['الطالب', 'الكود', 'المجموعة', 'التاريخ', 'الحالة'],
+      rows: studs.map(s => [s.name, s.code, g ? g.name : '', ATT.date, L[ATT.marks[s.id]] || 'لم يسجل'])
+    }]);
     toast('تم التصدير', 'ok');
   };
   $('#saveAtt').onclick = saveAtt;
@@ -951,6 +1041,7 @@ async function viewPayments() {
     <input class="input" id="pSearch" placeholder="ابحث باسم الطالب" style="max-width:220px">
     <div class="spacer"></div>
     ${can('payments') ? `<button class="btn btn-primary" id="addPay">${ic('plus')} دفعة جديدة</button>` : ''}
+    ${can('payments') ? `<button class="btn" id="impPay">${ic('down')} استيراد Excel</button>` : ''}
     <button class="btn" id="expPay">${ic('down')} تصدير Excel</button>
   </div>
   <div class="card"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>الطالب</th><th>الشهر</th><th>المطلوب</th><th>خصم</th><th>مدفوع</th><th>المتبقي</th><th>الحالة</th><th></th></tr></thead><tbody id="payBody"></tbody></table></div></div>
@@ -961,16 +1052,81 @@ async function viewPayments() {
   $('#addPay').onclick = () => payForm();
   $('#expPay').onclick = () => {
     if (!payRows.length) return toast('مفيش دفعات في الشهر ده', 'bad');
-    csvDownload('payments-' + period + '.csv',
-      ['الطالب', 'الكود', 'المجموعة', 'الشهر', 'المطلوب', 'خصم', 'مدفوع', 'المتبقي', 'الحالة', 'طريقة الدفع', 'الإيصال', 'تاريخ الدفع'],
-      payRows.map(p => {
+    XL.save('payments-' + period + '.xlsx', [{
+      name: 'المدفوعات',
+      header: ['الطالب', 'الكود', 'المجموعة', 'الشهر', 'المطلوب', 'خصم', 'مدفوع', 'المتبقي', 'الحالة', 'طريقة الدفع', 'الإيصال', 'تاريخ الاستحقاق', 'تاريخ الدفع'],
+      rows: payRows.map(p => {
         const st = payStatus(p);
         const rem = Math.max(0, Number(p.amount || 0) - Number(p.discount || 0) - Number(p.paid || 0));
         const s0 = byId(S.refs.students, p.student_id);
-        return [s0 ? s0.name : '', s0 ? s0.code : '', gName(p.group_id), periodLabel(p.period), p.amount, p.discount, p.paid, rem, st.t, p.method === 'cash' ? 'كاش' : (p.method || ''), p.receipt_no || '', p.created_at ? String(p.created_at).slice(0, 10) : ''];
-      }));
+        return [s0 ? s0.name : '', s0 ? s0.code : '', gName(p.group_id), periodLabel(p.period), Number(p.amount || 0), Number(p.discount || 0), Number(p.paid || 0), rem, st.t, p.method === 'cash' ? 'كاش' : (p.method || ''), p.receipt_no || '', p.due_date || '', p.created_at ? String(p.created_at).slice(0, 10) : ''];
+      })
+    }]);
     toast('تم تصدير ' + payRows.length + ' دفعة', 'ok');
   };
+  $('#impPay') && ($('#impPay').onclick = () => pickSheet(rows => importPayments(rows)));
+  function importPayments(rows) {
+    rows = (rows || []).filter(r => r && r.some(x => String(x == null ? '' : x).trim() !== ''));
+    if (rows.length < 2) return toast('الملف فاضي', 'bad');
+    const hdr = rows[0].map(h => String(h == null ? '' : h).trim().toLowerCase());
+    const find = names => hdr.findIndex(h => names.some(a => h === a.toLowerCase()));
+    const iName = find(['الطالب', 'اسم الطالب', 'name', 'student']);
+    const iCode = find(['الكود', 'كود الطالب', 'code']);
+    const iPeriod = find(['الشهر', 'period']);
+    const iAmt = find(['المطلوب', 'المبلغ', 'amount']);
+    const iDisc = find(['خصم', 'discount']);
+    const iPaid = find(['مدفوع', 'المدفوع', 'paid']);
+    const iMethod = find(['طريقة الدفع', 'method']);
+    const iRec = find(['الإيصال', 'رقم الإيصال', 'receipt_no', 'receipt']);
+    const iDue = find(['تاريخ الاستحقاق', 'الاستحقاق', 'due_date', 'due']);
+    if (iName < 0 && iCode < 0) return toast('لازم عمود "الطالب" أو "الكود"', 'bad');
+    if (iAmt < 0) return toast('لازم عمود "المطلوب"', 'bad');
+    const studs = (S.refs && S.refs.students) || [];
+    const good = [], bad = [];
+    rows.slice(1).forEach((r, idx) => {
+      const line = idx + 2;
+      const g = i => (i >= 0 ? String(r[i] == null ? '' : r[i]).trim() : '');
+      const nm = g(iName), code = g(iCode);
+      let st = code ? studs.find(s => String(s.code).toLowerCase() === code.toLowerCase()) : null;
+      if (!st && nm) st = studs.find(s => String(s.name).trim() === nm);
+      if (!st) return bad.push([line, nm || code, 'الطالب مش موجود في السنتر']);
+      const amount = numCell(g(iAmt));
+      if (!isFinite(amount) || amount <= 0) return bad.push([line, nm || code, 'المبلغ مش رقم صحيح']);
+      let period = g(iPeriod);
+      const pm = period.match(/(\d{4})[-\/](\d{1,2})/);
+      if (pm) period = pm[1] + '-' + String(pm[2]).padStart(2, '0');
+      if (!/^\d{4}-\d{2}$/.test(period)) period = monthKey();
+      good.push({
+        tenant_id: S.tenant.id, student_id: st.id, group_id: null, period,
+        amount, discount: isFinite(numCell(g(iDisc))) ? Math.max(0, numCell(g(iDisc))) : 0,
+        paid: isFinite(numCell(g(iPaid))) ? Math.max(0, numCell(g(iPaid))) : 0,
+        method: g(iMethod) || 'cash', receipt_no: g(iRec) || null,
+        due_date: dateCell(g(iDue)) || null, created_by: S.user.id
+      });
+    });
+    const m = modal(`
+      <div class="modal-head"><h3>استيراد مدفوعات</h3><button class="x" data-close>×</button></div>
+      <div class="modal-body">
+        <div class="grid g2 mb">
+          <div class="stat green"><div class="ico">${ic('check')}</div><div><div class="k">صفوف سليمة</div><div class="v">${good.length}</div></div></div>
+          <div class="stat red"><div class="ico">${ic('down')}</div><div><div class="k">صفوف فيها مشكلة</div><div class="v">${bad.length}</div></div></div>
+        </div>
+        ${good.length ? `<div class="tbl-wrap" style="max-height:200px;overflow:auto"><table class="tbl"><thead><tr><th>الطالب</th><th>الشهر</th><th>المطلوب</th><th>مدفوع</th></tr></thead><tbody>${good.slice(0, 30).map(x => { const st = byId(studs, x.student_id); return `<tr><td>${esc(st ? st.name : '')}</td><td class="small">${esc(x.period)}</td><td>${money(x.amount)}</td><td>${money(x.paid)}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="empty">مفيش صفوف سليمة في الملف</div>'}
+        ${good.length > 30 ? '<p class="small muted mt-s">… و' + (good.length - 30) + ' كمان</p>' : ''}
+        ${bad.length ? `<div class="small" style="color:#dc2626;margin:12px 0 6px">الصفوف دي مش هتتستورد:</div><div class="tbl-wrap" style="max-height:150px;overflow:auto"><table class="tbl"><thead><tr><th>سطر</th><th>الطالب</th><th>المشكلة</th></tr></thead><tbody>${bad.map(b => `<tr><td>${b[0]}</td><td class="small">${esc(b[1] || '')}</td><td class="small" style="color:#dc2626">${esc(b[2])}</td></tr>`).join('')}</tbody></table></div>` : ''}
+      </div>
+      <div class="modal-foot">${good.length ? `<button class="btn btn-primary" id="impPayGo">استورد ${good.length} صف</button>` : ''}<button class="btn" data-close>إلغاء</button></div>`, { wide: true });
+    if (!good.length) return;
+    m.querySelector('#impPayGo').onclick = async () => {
+      const btn = m.querySelector('#impPayGo'); btn.disabled = true; btn.textContent = '...';
+      try {
+        for (let i = 0; i < good.length; i += 200) await must(db.from('payments').insert(good.slice(i, i + 200)));
+        await log('استيراد مدفوعات', good.length + ' دفعة من ملف Excel');
+        closeModal(); await load();
+        toast('تم استيراد ' + good.length + ' دفعة', 'ok');
+      } catch (e) { toast(e.message || 'حصل خطأ', 'bad'); btn.disabled = false; btn.textContent = 'استورد'; }
+    };
+  }
   $('#payBody').onclick = e => {
     const b = e.target.closest('button[data-act]');
     if (!b) return;
@@ -1095,18 +1251,74 @@ async function viewExpenses() {
     <input class="input" type="date" id="exTo" value="${t}" style="max-width:170px">
     <div class="spacer"></div>
     ${can('expenses') ? `<button class="btn btn-primary" id="addEx">${ic('plus')} مصروف</button>` : ''}
+    ${can('expenses') ? `<button class="btn" id="impEx">${ic('down')} استيراد Excel</button>` : ''}
+    <button class="btn" id="expEx">${ic('down')} تصدير Excel</button>
   </div>
   <div class="card"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>البند</th><th>التصنيف</th><th>المبلغ</th><th>التاريخ</th><th>ملاحظة</th><th></th></tr></thead><tbody id="exBody"></tbody></table></div></div>
   <div class="grid g2 mt" id="exTotal"></div>`;
   $('#exFrom').onchange = e => { f = e.target.value; load(); };
   $('#exTo').onchange = e => { t = e.target.value; load(); };
   $('#addEx').onclick = () => exForm();
+  $('#expEx').onclick = () => {
+    if (!lastEx.length) return toast('مفيش مصروفات في الفترة دي', 'bad');
+    XL.save('expenses-' + f + '_' + t + '.xlsx', [{
+      name: 'المصروفات',
+      header: ['البند', 'التصنيف', 'المبلغ', 'التاريخ', 'ملاحظة'],
+      rows: lastEx.map(x => [x.note || x.category, x.category, Number(x.amount || 0), x.expense_date, x.note || ''])
+    }]);
+  };
+  $('#impEx') && ($('#impEx').onclick = () => pickSheet(rows => importExpenses(rows)));
+  function importExpenses(rows) {
+    rows = (rows || []).filter(r => r && r.some(x => String(x == null ? '' : x).trim() !== ''));
+    if (rows.length < 2) return toast('الملف فاضي', 'bad');
+    const hdr = rows[0].map(h => String(h == null ? '' : h).trim().toLowerCase());
+    const find = names => hdr.findIndex(h => names.some(a => h === a.toLowerCase()));
+    const iCat = find(['التصنيف', 'البند', 'category']);
+    const iAmt = find(['المبلغ', 'amount']);
+    const iDate = find(['التاريخ', 'date', 'expense_date']);
+    const iNote = find(['ملاحظة', 'notes', 'note', 'البيان']);
+    if (iAmt < 0) return toast('لازم عمود "المبلغ"', 'bad');
+    const cats = ['إيجار', 'كهرباء ومياه', 'صيانة', 'طباعة ومستلزمات', 'مواصلات', 'تسويق', 'أخرى'];
+    const good = [], bad = [];
+    rows.slice(1).forEach((r, idx) => {
+      const line = idx + 2;
+      const g = i => (i >= 0 ? String(r[i] == null ? '' : r[i]).trim() : '');
+      const amount = numCell(g(iAmt));
+      if (!isFinite(amount) || amount <= 0) return bad.push([line, g(iNote) || g(iCat), 'المبلغ مش رقم صحيح']);
+      const d = dateCell(g(iDate)) || todayISO();
+      const cat = cats.includes(g(iCat)) ? g(iCat) : (g(iCat) || 'أخرى');
+      good.push({ tenant_id: S.tenant.id, category: cat, amount, expense_date: d, note: g(iNote) || cat, created_by: S.user.id });
+    });
+    const m = modal(`
+      <div class="modal-head"><h3>استيراد مصروفات</h3><button class="x" data-close>×</button></div>
+      <div class="modal-body">
+        <div class="grid g2 mb">
+          <div class="stat green"><div class="ico">${ic('check')}</div><div><div class="k">صفوف سليمة</div><div class="v">${good.length}</div></div></div>
+          <div class="stat red"><div class="ico">${ic('down')}</div><div><div class="k">صفوف فيها مشكلة</div><div class="v">${bad.length}</div></div></div>
+        </div>
+        ${good.length ? `<div class="tbl-wrap" style="max-height:200px;overflow:auto"><table class="tbl"><thead><tr><th>البند</th><th>التصنيف</th><th>المبلغ</th><th>التاريخ</th></tr></thead><tbody>${good.slice(0, 30).map(x => `<tr><td class="small">${esc(x.note)}</td><td class="small">${esc(x.category)}</td><td>${money(x.amount)}</td><td class="small">${esc(x.expense_date)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">مفيش صفوف سليمة في الملف</div>'}
+        ${bad.length ? `<div class="small" style="color:#dc2626;margin:12px 0 6px">الصفوف دي مش هتتستورد:</div><div class="tbl-wrap" style="max-height:150px;overflow:auto"><table class="tbl"><thead><tr><th>سطر</th><th>البند</th><th>المشكلة</th></tr></thead><tbody>${bad.map(b => `<tr><td>${b[0]}</td><td class="small">${esc(b[1] || '')}</td><td class="small" style="color:#dc2626">${esc(b[2])}</td></tr>`).join('')}</tbody></table></div>` : ''}
+      </div>
+      <div class="modal-foot">${good.length ? `<button class="btn btn-primary" id="impExGo">استورد ${good.length} صف</button>` : ''}<button class="btn" data-close>إلغاء</button></div>`, { wide: true });
+    if (!good.length) return;
+    m.querySelector('#impExGo').onclick = async () => {
+      const btn = m.querySelector('#impExGo'); btn.disabled = true; btn.textContent = '...';
+      try {
+        for (let i = 0; i < good.length; i += 200) await must(db.from('expenses').insert(good.slice(i, i + 200)));
+        await log('استيراد مصروفات', good.length + ' مصروف من ملف Excel');
+        closeModal(); await load();
+        toast('تم استيراد ' + good.length + ' مصروف', 'ok');
+      } catch (e) { toast(e.message || 'حصل خطأ', 'bad'); btn.disabled = false; btn.textContent = 'استورد'; }
+    };
+  }
   $('#exBody').onclick = e => {
     const b = e.target.closest('button[data-del]');
     if (b) delEx(b.dataset.del);
   };
+  let lastEx = [];
   async function load() {
     const rows = await must(db.from('expenses').select('*').gte('expense_date', f).lte('expense_date', t).order('expense_date', { ascending: false }));
+    lastEx = rows;
     $('#exBody').innerHTML = rows.length ? rows.map(x => `<tr>
       <td class="t-name">${esc(x.note || x.category)}</td><td><span class="badge">${esc(x.category)}</span></td>
       <td><b>${money(x.amount)}</b></td><td class="small">${fmtDate(x.expense_date)}</td><td class="small muted">${esc(x.note || '')}</td>
@@ -1154,9 +1366,23 @@ function gradeOf(pct) {
 async function viewExams() {
   const refs = await loadRefs();
   $('#view').innerHTML = `
-  <div class="flex mb"><div class="spacer"></div>${can('exams') ? `<button class="btn btn-primary" id="addExam">${ic('plus')} امتحان جديد</button>` : ''}</div>
+  <div class="flex mb"><div class="spacer"></div><button class="btn" id="expExam">${ic('down')} تصدير Excel</button>${can('exams') ? `<button class="btn btn-primary" id="addExam">${ic('plus')} امتحان جديد</button>` : ''}</div>
   <div class="card"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>الامتحان</th><th>المجموعة</th><th>التاريخ</th><th>من</th><th>الحالة</th><th></th></tr></thead><tbody id="exBody"></tbody></table></div></div>`;
   $('#addExam').onclick = () => examForm();
+  $('#expExam').onclick = async () => {
+    const exams = await must(db.from('exams').select('*').order('exam_date', { ascending: false }));
+    if (!exams.length) return toast('مفيش امتحانات لسه', 'bad');
+    const scores = await must(db.from('exam_scores').select('*').in('exam_id', exams.map(x => x.id)));
+    XL.save('exams-' + todayISO() + '.xlsx', [
+      { name: 'الامتحانات', header: ['الامتحان', 'المجموعة', 'التاريخ', 'الدرجة من', 'عدد الدرجات'], rows: exams.map(x => [x.title, gName(x.group_id), x.exam_date, Number(x.max_score || 0), scores.filter(s => s.exam_id === x.id && s.score != null).length]) },
+      { name: 'الدرجات', header: ['الامتحان', 'المجموعة', 'التاريخ', 'الطالب', 'الكود', 'الدرجة', 'من', 'النسبة %'], rows: scores.map(sc0 => {
+          const ex = exams.find(x => x.id === sc0.exam_id);
+          const st = byId(refs.students, sc0.student_id);
+          const mx = Number(ex ? ex.max_score : 0) || 0;
+          return [ex ? ex.title : '', gName(ex ? ex.group_id : null), ex ? ex.exam_date : '', st ? st.name : '', st ? st.code : '', sc0.score == null ? '' : Number(sc0.score), mx, sc0.score == null || !mx ? '' : Math.round(Number(sc0.score) / mx * 100)];
+        }) }
+    ]);
+  };
   $('#exBody').onclick = e => {
     const b = e.target.closest('button[data-open]');
     if (b) scoresForm(b.dataset.open);
@@ -1233,10 +1459,28 @@ async function viewSalaries() {
   let period = monthKey();
   $('#view').innerHTML = `
   <div class="flex mb"><input class="input" type="month" id="salPeriod" value="${period}" style="max-width:180px"><div class="spacer"></div>
-  ${isAdmin() ? `<button class="btn" id="genSal">${ic('plus')} تجهيز مرتبات الشهر</button>` : ''}</div>
+  ${isAdmin() ? `<button class="btn" id="genSal">${ic('plus')} تجهيز مرتبات الشهر</button>` : ''}
+  <button class="btn" id="expSal">${ic('down')} تصدير Excel</button></div>
   <div class="card"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>المدرس</th><th>النوع</th><th>الحصص</th><th>الأساسي</th><th>مكافأة</th><th>خصم</th><th>المدفوع</th><th>الحالة</th><th></th></tr></thead><tbody id="salBody"></tbody></table></div></div>`;
   $('#salPeriod').onchange = e => { period = e.target.value; load(); };
   $('#genSal').onclick = gen;
+  $('#expSal').onclick = async () => {
+    sc = await countSessions();
+    const rows = await must(db.from('salaries').select('*').eq('period', period));
+    const staff = refs.members.filter(m => m.role === 'teacher' || m.role === 'assistant' || m.role === 'admin');
+    if (!staff.length) return toast('مفيش فريق لسه', 'bad');
+    XL.save('salaries-' + period + '.xlsx', [{
+      name: 'المرتبات',
+      header: ['المدرس', 'الدور', 'النوع', 'الحصص', 'الأساسي', 'مكافأة', 'خصم', 'الصافي', 'المدفوع', 'الحالة'],
+      rows: staff.map(m => {
+        const r = rows.find(x => x.member_id === m.id);
+        const base = r ? Number(r.base) : baseFor(m);
+        const bonus = r ? Number(r.bonus) : 0, ded = r ? Number(r.deduction) : 0, paid = r ? Number(r.paid_amount) : 0;
+        const net = base + bonus - ded;
+        return [m.name, roleLabel(m.role), m.salary_type === 'per_session' ? 'بالحصة' : 'شهري', m.salary_type === 'per_session' ? (sc.cnt[m.id] || 0) : '', base, bonus, ded, net, paid, !r ? 'لسه' : (paid >= net && net > 0 ? 'اتصرف' : 'مستحق')];
+      })
+    }]);
+  };
   let sc = { cnt: {} };
   const baseFor = m => m.salary_type === 'per_session'
     ? (sc.cnt[m.id] || 0) * Number(m.salary_amount || 0)
@@ -1339,7 +1583,7 @@ async function viewReports() {
     }).filter(r => !gFilter || groupsOfStudent(r.s.id).some(g => g.id === gFilter));
     rows.sort((a, b) => (a.pct ?? 100) - (b.pct ?? 100));
     $('#repBody').innerHTML = `
-    <div class="flex mb"><select class="input" id="repG" style="max-width:240px"><option value="">كل المجموعات</option>${refs.groups.map(g => `<option value="${g.id}" ${gFilter === g.id ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select><div class="spacer"></div><span class="badge ${rows.filter(r => r.pct !== null && r.pct < 70).length ? 'bad' : 'ok'}">${rows.filter(r => r.pct !== null && r.pct < 70).length} طالب حضورهم أقل من 70%</span></div>
+    <div class="flex mb"><select class="input" id="repG" style="max-width:240px"><option value="">كل المجموعات</option>${refs.groups.map(g => `<option value="${g.id}" ${gFilter === g.id ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select><div class="spacer"></div><button class="btn" id="repExp">${ic('down')} تصدير Excel</button><span class="badge ${rows.filter(r => r.pct !== null && r.pct < 70).length ? 'bad' : 'ok'}">${rows.filter(r => r.pct !== null && r.pct < 70).length} طالب حضورهم أقل من 70%</span></div>
     <div class="card"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>الطالب</th><th>حصص</th><th>حضر</th><th>متأخر</th><th>غاب</th><th>النسبة</th><th></th></tr></thead><tbody>
     ${rows.length ? rows.map(r => `<tr>
       <td><div class="t-name">${esc(r.s.name)}</div><div class="t-sub">${esc(yName(r.s.year_id))}</div></td>
@@ -1349,6 +1593,12 @@ async function viewReports() {
     </tr>`).join('') : '<tr><td colspan="7" class="empty">مفيش بيانات حضور لسه</td></tr>'}
     </tbody></table></div></div>`;
     $('#repG').onchange = e => { gFilter = e.target.value; attRep(); };
+    $('#repExp').onclick = () => {
+      XL.save('attendance-report-' + todayISO() + '.xlsx', [
+        { name: 'تقرير الحضور', header: ['الطالب', 'الكود', 'الصف', 'حصص', 'حضر', 'متأخر', 'غاب', 'النسبة %'], rows: rows.map(r => [r.s.name, r.s.code, yName(r.s.year_id), r.total, r.present, r.late, r.absent, r.pct == null ? '' : r.pct]) },
+        { name: 'الحصص', header: ['المجموعة', 'التاريخ'], rows: sessions.map(s0 => [gName(s0.group_id), s0.session_date]) }
+      ]);
+    };
   }
   async function lateRep() {
     $('#repBody').innerHTML = '<div class="empty">جار التحميل…</div>';
@@ -1695,6 +1945,47 @@ function codeWa(c) {
   return 'https://wa.me/' + (phone ? (phone.startsWith('20') ? phone : '20' + phone.replace(/^0/, '')) : '') + '?text=' + encodeURIComponent(codeMessage(c));
 }
 
+async function ownerBackup() {
+  if (!XL.ok()) return toast('أداة Excel لسه بتحمّل — جرّب تاني بعد لحظة', 'bad');
+  toast('بنجهّز النسخة الاحتياطية…', 'ok');
+  try {
+    const d = await must(db.rpc('admin_backup'));
+    const tmap = {};
+    (CONSOLE.tenants || []).forEach(t => { tmap[t.id] = t.name; });
+    const sheets = [];
+    const add = (name, arr, defs) => {
+      if (!arr || !arr.length) return;
+      sheets.push({
+        name,
+        header: defs.map(x => x[0]),
+        rows: arr.map(o => defs.map(x => x[1] === 'tenant' ? (tmap[o.tenant_id] || '') : (o[x[1]] == null ? '' : o[x[1]])))
+      });
+    };
+    add('السناتر', d.tenants, [['السنتر', 'name'], ['المالك', 'owner_name'], ['الموبايل', 'phone'], ['الخطة', 'plan'], ['الحالة', 'status'], ['الشهور', 'months'], ['بداية الاشتراك', 'sub_start'], ['نهاية الاشتراك', 'sub_end'], ['تاريخ التفعيل', 'activated_at'], ['قيمة الاشتراك', 'amount'], ['ملاحظات', 'notes'], ['تاريخ الإنشاء', 'created_at']]);
+    add('الإعدادات', d.settings, [['السنتر', 'tenant'], ['اسم السنتر', 'center_name'], ['الموبايل', 'phone'], ['العملة', 'currency'], ['العنوان', 'address']]);
+    add('الأعضاء', d.members, [['السنتر', 'tenant'], ['الاسم', 'name'], ['الدور', 'role'], ['الإيميل', 'email'], ['الموبايل', 'phone'], ['نشط', 'active'], ['تاريخ الإضافة', 'created_at']]);
+    add('الطلاب', d.students, [['السنتر', 'tenant'], ['الاسم', 'name'], ['الكود', 'code'], ['الموبايل', 'phone'], ['ولي الأمر', 'parent_name'], ['موبايل ولي الأمر', 'parent_phone'], ['ملاحظات', 'notes'], ['نشط', 'active'], ['تاريخ الإضافة', 'created_at']]);
+    add('المجموعات', d.groups, [['السنتر', 'tenant'], ['المجموعة', 'name'], ['ملاحظات', 'notes']]);
+    add('التسجيلات', d.enrollments, [['السنتر', 'tenant'], ['المجموعة', 'group_id'], ['الطالب', 'student_id'], ['نشط', 'active']]);
+    add('الحصص', d.sessions, [['السنتر', 'tenant'], ['المجموعة', 'group_id'], ['التاريخ', 'session_date'], ['من', 'time_from'], ['إلى', 'time_to'], ['ملاحظة', 'note']]);
+    add('الحضور', d.attendance, [['السنتر', 'tenant'], ['الحصة', 'session_id'], ['الطالب', 'student_id'], ['الحالة', 'status'], ['وقت التسجيل', 'marked_at']]);
+    add('المدفوعات', d.payments, [['السنتر', 'tenant'], ['الطالب', 'student_id'], ['المجموعة', 'group_id'], ['الشهر', 'period'], ['المطلوب', 'amount'], ['خصم', 'discount'], ['مدفوع', 'paid'], ['الاستحقاق', 'due_date'], ['طريقة الدفع', 'method'], ['الإيصال', 'receipt_no'], ['ملاحظة', 'note'], ['التاريخ', 'created_at']]);
+    add('المصروفات', d.expenses, [['السنتر', 'tenant'], ['التصنيف', 'category'], ['المبلغ', 'amount'], ['التاريخ', 'expense_date'], ['ملاحظة', 'note']]);
+    add('المرتبات', d.salaries, [['السنتر', 'tenant'], ['العضو', 'member_id'], ['الشهر', 'period'], ['الأساسي', 'base'], ['مكافأة', 'bonus'], ['خصم', 'deduction'], ['المدفوع', 'paid_amount'], ['الحالة', 'status'], ['تاريخ الصرف', 'paid_at']]);
+    add('الامتحانات', d.exams, [['السنتر', 'tenant'], ['الامتحان', 'title'], ['المجموعة', 'group_id'], ['التاريخ', 'exam_date'], ['الدرجة من', 'max_score']]);
+    add('الدرجات', d.exam_scores, [['السنتر', 'tenant'], ['الامتحان', 'exam_id'], ['الطالب', 'student_id'], ['الدرجة', 'score']]);
+    add('أكواد التفعيل', d.invites, [['السنتر', 'tenant'], ['الكود', 'code'], ['الدور', 'role'], ['الحالة', 'status'], ['الشهور', 'months'], ['صلاحية الكود (يوم)', 'days_valid'], ['تاريخ الإنشاء', 'created_at'], ['ينتهي', 'expires_at'], ['اتستخدم', 'used_at'], ['اتستخدم بواسطة', 'used_by_email']]);
+    add('سجل العمليات', d.activity, [['السنتر', 'tenant'], ['العضو', 'actor_id'], ['العملية', 'action'], ['التفاصيل', 'detail'], ['التاريخ', 'created_at']]);
+    add('سجل المالك', d.admin_log, [['السنتر', 'tenant'], ['العملية', 'action'], ['التفاصيل', 'detail'], ['بواسطة', 'actor_email'], ['التاريخ', 'created_at']]);
+    if (!sheets.length) return toast('مفيش بيانات تتصدّر لسه', 'bad');
+    XL.save('engms-backup-' + todayISO() + '.xlsx', sheets);
+    toast('النسخة جاهزة — ' + sheets.length + ' ورقة', 'ok');
+  } catch (e) {
+    console.error(e);
+    toast(e.message === 'not_allowed' ? 'مش مسموح' : (e.message || 'حصل خطأ في النسخة'), 'bad');
+  }
+}
+
 async function viewConsole() {
   if (!S.isSuper) { $('#view').innerHTML = '<div class="empty">الصفحة دي لصاحب النظام بس</div>'; return; }
   $('#view').innerHTML = '<div class="empty">جار التحميل…</div>';
@@ -1724,6 +2015,7 @@ function drawConsole() {
     <button class="btn btn-primary" id="cNew">${ic('plus')} مشترك جديد</button>
     <button class="btn" id="cCfg">${ic('gear')} إعدادات الأكواد</button>
     <button class="btn" id="cRefresh">${ic('check')} تحديث</button>
+    <button class="btn" id="cBackup">${ic('down')} نسخة احتياطية Excel</button>
     <div class="spacer"></div>
     <span class="small muted">كود التفعيل صالح ${CONSOLE.validDays} يوم من إنشائه</span>
   </div>
@@ -1747,6 +2039,7 @@ function drawConsole() {
   $('#cNew').onclick = newSubscriber;
   $('#cRefresh').onclick = () => viewConsole();
   $('#cCfg').onclick = configModal;
+  $('#cBackup').onclick = ownerBackup;
   $$('#view [data-tab]').forEach(b => b.onclick = () => { CONSOLE.tab = b.dataset.tab; drawConsole(); });
   if (CONSOLE.tab === 'codes') drawCodes();
   else if (CONSOLE.tab === 'log') drawLog();
