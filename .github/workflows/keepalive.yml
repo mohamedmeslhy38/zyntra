@@ -1,0 +1,43 @@
+name: keep-alive
+on:
+  schedule:
+    - cron: "22 3 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: keepalive
+  cancel-in-progress: false
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Ping the database so the free Supabase project never idles out
+        run: |
+          set -euo pipefail
+          SITE="https://mohamedmeslhy38.github.io/zyntra/app.js"
+          KEY=$(curl -fsS "$SITE" | grep -o 'sb_publishable_[A-Za-z0-9_-]*' | head -1)
+          if [ -z "$KEY" ]; then echo "::error::could not read the public key from the site"; exit 1; fi
+          CODE=$(curl -sS -o /tmp/out.json -w "%{http_code}" -X POST \
+            "https://umclstwygzlchkkwplng.supabase.co/rest/v1/rpc/zyntra_ping" \
+            -H "apikey: $KEY" -H "Authorization: Bearer $KEY" \
+            -H "Accept-Profile: zyntra" -H "Content-Profile: zyntra" \
+            -H "Content-Type: application/json" --data '{}')
+          echo "HTTP $CODE"
+          head -c 200 /tmp/out.json || true
+          echo
+          if [ "$CODE" != "200" ]; then echo "::error::database ping failed with HTTP $CODE"; exit 1; fi
+      - name: Keep this repository active so GitHub does not disable the schedule
+        run: |
+          set -euo pipefail
+          date -u +"%Y-%m-%dT%H:%M:%SZ" > .keepalive
+          git config user.name "keepalive-bot"
+          git config user.email "keepalive-bot@users.noreply.github.com"
+          git add .keepalive
+          if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
+          git commit -m "keepalive $(date -u +%Y-%m-%d)"
+          git push
