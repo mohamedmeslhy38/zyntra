@@ -1,7 +1,7 @@
 {
-  "name": "Zyntra — إدارة السنتر",
-  "short_name": "Zyntra",
-  "description": "نظام إدارة السنتر التعليمي: طلاب، حضور، مدفوعات، امتحانات، ومرتبات.",
+  "name": "Meselhy — نظام إدارة السناتر",
+  "short_name": "Meselhy",
+  "description": "نظام إدارة السناتر: طلاب، حضور، مدفوعات، امتحانات، ومرتبات.",
   "lang": "ar",
   "dir": "rtl",
   "start_url": "./",

@@ -1,5 +1,5 @@
 /* ============================================================
-   Zyntra — نظام إدارة السنتر التعليمي
+   Meselhy — نظام إدارة السناتر
    واجهة واحدة، عربي RTL، موبايل الأول
    ============================================================ */
 const SB_URL = 'https://umclstwygzlchkkwplng.supabase.co';
@@ -138,7 +138,7 @@ const SUPPORT_WA = '201068664775';
 const supportLink = msg => 'https://wa.me/' + SUPPORT_WA + '?text=' + encodeURIComponent(msg || '');
 const logoBox = size => S.settings?.logo_url
   ? '<img src="' + esc(S.settings.logo_url) + '" alt="" style="width:' + size + 'px;height:' + size + 'px;object-fit:contain;border-radius:11px;background:#fff;border:1px solid #e6eefc">'
-  : '<div class="brand-mark">Z</div>';
+  : '<div class="brand-mark">M</div>';
 
 async function log(action, detail) {
   try {
@@ -151,7 +151,7 @@ function authScreen(mode, err) {
   const isLogin = mode !== 'signup';
   $('#app').innerHTML = `
   <div class="auth-wrap"><div class="auth-card">
-    <div class="auth-logo"><div class="brand-mark">Z</div><div><div class="brand-name">Zyntra</div><div class="brand-sub">نظام إدارة السنتر التعليمي</div></div></div>
+    <div class="auth-logo"><div class="brand-mark">M</div><div><div class="brand-name">Meselhy</div><div class="brand-sub">نظام إدارة السناتر</div></div></div>
     <h1 class="auth-h">${isLogin ? 'تسجيل الدخول' : 'إنشاء حساب جديد'}</h1>
     <p class="auth-p">${isLogin ? 'ادخل ببريدك وكلمة السر الخاصة بالسنتر.' : 'لو معاك كود دعوة من السنتر، سجّل وادخل الكود.'}</p>
     ${err ? '<div class="err">' + esc(err) + '</div>' : ''}
@@ -211,14 +211,14 @@ async function start() {
 function setupScreen() {
   $('#app').innerHTML = `
   <div class="auth-wrap"><div class="auth-card">
-    <div class="auth-logo"><div class="brand-mark">Z</div><div><div class="brand-name">Zyntra</div><div class="brand-sub">التشغيل الأول</div></div></div>
+    <div class="auth-logo"><div class="brand-mark">M</div><div><div class="brand-name">Meselhy</div><div class="brand-sub">التشغيل الأول</div></div></div>
     <h1 class="auth-h">جهّز سنترك</h1>
     <p class="auth-p">دي أول مرة للنظام. اكتب بيانات السنتر، وحسابك ده هيبقى صاحب النظام ومدير السنتر.</p>
     <form id="setupForm">
       <label class="f"><span>اسم السنتر</span><input class="input" name="center" required placeholder="سنتر ..."></label>
       <label class="f"><span>اسمك</span><input class="input" name="name" required value="${esc(S.user?.user_metadata?.name || '')}"></label>
       <label class="f"><span>رقم الموبايل</span><input class="input" name="phone" dir="ltr" placeholder="01xxxxxxxxx"></label>
-      <label class="f"><span>كود التشغيل</span><input class="input" name="code" required dir="ltr" placeholder="ZYNTRA-XXXXXXXX" autocomplete="off"><span class="small muted">الكود اللي وصلك من إدارة Zyntra. من غيره مفيش حد يقدر يبقى مالك النظام.</span></label>
+      <label class="f"><span>كود التشغيل</span><input class="input" name="code" required dir="ltr" placeholder="XXXX-XXXXXXXX" autocomplete="off"><span class="small muted">الكود اللي وصلك من إدارة Meselhy. من غيره مفيش حد يقدر يبقى مالك النظام.</span></label>
       <button class="btn btn-primary btn-block" type="submit">إنشاء السنتر</button>
     </form>
   </div></div>`;
@@ -241,7 +241,7 @@ function setupScreen() {
 function joinScreen() {
   $('#app').innerHTML = `
   <div class="auth-wrap"><div class="auth-card">
-    <div class="auth-logo"><div class="brand-mark">Z</div><div><div class="brand-name">Zyntra</div><div class="brand-sub">دخول عضو</div></div></div>
+    <div class="auth-logo"><div class="brand-mark">M</div><div><div class="brand-name">Meselhy</div><div class="brand-sub">دخول عضو</div></div></div>
     <h1 class="auth-h">ادخل كود الدعوة</h1>
     <p class="auth-p">حسابك لسه مش تابع لسنتر. اطلب من مدير السنتر كود الدعوة واكتبه هنا.</p>
     <form id="joinForm">
@@ -275,8 +275,8 @@ function gateScreen() {
       <div class="flex mt-s"><span class="muted small">الباقة</span><span class="spacer"></span><b>${esc(t.plan || '—')}</b></div>
       <div class="flex mt-s"><span class="muted small">آخر يوم</span><span class="spacer"></span><b>${t.sub_end ? fmtDate(t.sub_end) : '—'}</b></div>
     </div>
-    <a class="btn btn-primary btn-block mt" href="${supportLink('مرحبًا، عايز أجدد اشتراك سنتر ' + (t.name || '') + ' في Zyntra')}" target="_blank" rel="noopener">تجديد على واتساب</a>
-    <p class="small muted mt">أو كلم إدارة Zyntra: <span dir="ltr">+${SUPPORT_WA}</span></p>
+    <a class="btn btn-primary btn-block mt" href="${supportLink('مرحبًا، عايز أجدد اشتراك سنتر ' + (t.name || '') + ' في Meselhy')}" target="_blank" rel="noopener">تجديد على واتساب</a>
+    <p class="small muted mt">أو كلم إدارة Meselhy: <span dir="ltr">+${SUPPORT_WA}</span></p>
     <button class="btn btn-block mt" id="out2">تسجيل الخروج</button>
   </div></div>`;
   $('#out2').onclick = async () => { await sb.auth.signOut(); location.reload(); };
@@ -308,7 +308,7 @@ function renderShell() {
   $('#app').innerHTML = `
   <div class="shell">
     <aside class="sidebar">
-      <div class="brand">${logoBox(38)}<div><div class="brand-name">${esc(S.settings?.center_name || S.tenant?.name || 'Zyntra')}</div><div class="brand-sub">Zyntra · ${esc(S.tenant?.name || 'إدارة النظام')}</div></div></div>
+      <div class="brand">${logoBox(38)}<div><div class="brand-name">${esc(S.settings?.center_name || S.tenant?.name || 'Meselhy')}</div><div class="brand-sub">Meselhy · ${esc(S.tenant?.name || 'إدارة النظام')}</div></div></div>
       <nav class="nav">${navHtml}${superHtml}</nav>
       <div class="side-foot">
         <div class="side-user"><div class="avatar">${esc((S.member?.name || S.user?.email || '؟').slice(0, 1))}</div><div style="min-width:0"><b>${esc(S.member?.name || S.user?.email || '')}</b><span>${roleLabel(S.role)}</span></div></div>
@@ -338,7 +338,7 @@ async function route() {
   const key = (location.hash.replace(/^#\/?/, '').split('?')[0]) || 'dashboard';
   const titles = { dashboard: 'لوحة التحكم', students: 'الطلاب', groups: 'المجموعات', attendance: 'الحضور', qr: 'مسح الكارت', payments: 'المدفوعات', expenses: 'المصروفات', exams: 'الامتحانات', salaries: 'المرتبات', reports: 'التقارير', staff: 'الفريق', settings: 'الإعدادات', plan: 'باقتي', activity: 'سجل العمليات', tenants: 'السناتر', more: 'المزيد' };
   setNav(key);
-  if ($('#pageTitle')) $('#pageTitle').textContent = titles[key] || 'Zyntra';
+  if ($('#pageTitle')) $('#pageTitle').textContent = titles[key] || 'Meselhy';
   if (S.tenant && S.tenant.plan !== 'owner' && (S.tenant.status === 'suspended' || (S.tenant.sub_end && daysBetween(S.tenant.sub_end, todayISO()) > 0))) {
     return gateScreen();
   }
@@ -1669,7 +1669,7 @@ async function viewTenants() {
       const blob = new Blob([JSON.stringify(dump, null, 2)], { type: 'application/json' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = 'zyntra-backup-' + todayISO() + '.json';
+      a.download = 'meselhy-backup-' + todayISO() + '.json';
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 4000);
       toast('تم تنزيل النسخة الاحتياطية', 'ok');
@@ -1749,7 +1749,7 @@ async function viewPlan() {
         <div class="p-line"><span class="muted small">قيمة الاشتراك</span><b>${money(t.amount)} ${esc(currency())}</b></div>
       </div>
       <a class="btn btn-primary btn-block mt" target="_blank" rel="noopener"
-         href="${supportLink('مرحبًا، عايز أجدد اشتراك سنتر ' + (t.name || '') + ' في Zyntra')}">تجديد على واتساب</a>
+         href="${supportLink('مرحبًا، عايز أجدد اشتراك سنتر ' + (t.name || '') + ' في Meselhy')}">تجديد على واتساب</a>
     </div>
     <div class="card card-pad">
       <b>إيه اللي في النظام؟</b>
@@ -1770,7 +1770,7 @@ async function renderPortal() {
   $('#app').innerHTML = `
   <div class="portal">
     <div class="p-head">
-      <div class="brand">${logoBox(38)}<div><div class="brand-name">${esc(S.settings?.center_name || S.tenant?.name || 'Zyntra')}</div><div class="brand-sub">بوابة ${S.role === 'parent' ? 'ولي الأمر' : 'الطالب'}</div></div></div>
+      <div class="brand">${logoBox(38)}<div><div class="brand-name">${esc(S.settings?.center_name || S.tenant?.name || 'Meselhy')}</div><div class="brand-sub">بوابة ${S.role === 'parent' ? 'ولي الأمر' : 'الطالب'}</div></div></div>
       <div class="spacer"></div>
       <button class="btn btn-sm" id="pOut">${ic('logout')} خروج</button>
     </div>
