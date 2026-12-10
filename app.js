@@ -142,7 +142,7 @@ const logoBox = size => S.settings?.logo_url
 
 async function log(action, detail) {
   try {
-    await db.from('activity').insert({ tenant_id: S.tenant.id, actor_id: S.user?.id, actor_name: S.member?.name || S.user?.email, action, detail });
+    await db.rpc('log_activity', { p_action: action, p_detail: detail || '' });
   } catch (e) { /* log best-effort */ }
 }
 
@@ -303,7 +303,7 @@ const NAV = [
 ];
 function renderShell() {
   const navHtml = NAV.filter(n => can(n.k)).map(n => `<a href="#/${n.k}" data-nav="${n.k}">${ic(n.i)}<span>${n.t}</span></a>`).join('');
-  const superHtml = S.isSuper ? `<div class="nav-sep">إدارة النظام</div><a href="#/tenants" data-nav="tenants">${ic('store')}<span>السناتر</span></a>` : '';
+  const superHtml = S.isSuper ? `<div class="nav-sep">إدارة النظام</div><a href="#/console" data-nav="console">${ic('store')}<span>لوحة المالك</span></a>` : '';
   const mobile = NAV.filter(n => can(n.k)).slice(0, 5);
   $('#app').innerHTML = `
   <div class="shell">
@@ -336,7 +336,7 @@ function setNav(k) { $$('[data-nav]').forEach(a => a.classList.toggle('on', a.da
 
 async function route() {
   const key = (location.hash.replace(/^#\/?/, '').split('?')[0]) || 'dashboard';
-  const titles = { dashboard: 'لوحة التحكم', students: 'الطلاب', groups: 'المجموعات', attendance: 'الحضور', qr: 'مسح الكارت', payments: 'المدفوعات', expenses: 'المصروفات', exams: 'الامتحانات', salaries: 'المرتبات', reports: 'التقارير', staff: 'الفريق', settings: 'الإعدادات', plan: 'باقتي', activity: 'سجل العمليات', tenants: 'السناتر', more: 'المزيد' };
+  const titles = { console: 'لوحة المالك', dashboard: 'لوحة التحكم', students: 'الطلاب', groups: 'المجموعات', attendance: 'الحضور', qr: 'مسح الكارت', payments: 'المدفوعات', expenses: 'المصروفات', exams: 'الامتحانات', salaries: 'المرتبات', reports: 'التقارير', staff: 'الفريق', settings: 'الإعدادات', plan: 'باقتي', activity: 'سجل العمليات', tenants: 'السناتر', more: 'المزيد' };
   setNav(key);
   if ($('#pageTitle')) $('#pageTitle').textContent = titles[key] || 'ENGMS';
   if (S.tenant && S.tenant.plan !== 'owner' && (S.tenant.status === 'suspended' || (S.tenant.sub_end && daysBetween(S.tenant.sub_end, todayISO()) > 0))) {
@@ -345,7 +345,7 @@ async function route() {
   const view = $('#view');
   if (!view) return;
   if (key === 'more') return viewMore();
-  if (!can(key) && key !== 'tenants') { view.innerHTML = '<div class="empty">مالكش صلاحية للصفحة دي</div>'; return; }
+  if (!can(key) && key !== 'tenants' && key !== 'console') { view.innerHTML = '<div class="empty">مالكش صلاحية للصفحة دي</div>'; return; }
   view.innerHTML = '<div class="empty">جار التحميل…</div>';
   try {
     if (key === 'dashboard') await viewDashboard();
@@ -362,7 +362,7 @@ async function route() {
     else if (key === 'settings') await viewSettings();
     else if (key === 'plan') await viewPlan();
     else if (key === 'activity') await viewActivity();
-    else if (key === 'tenants') await viewTenants();
+    else if (key === 'tenants' || key === 'console') await viewConsole();
     else await viewDashboard();
   } catch (e) {
     console.error(e);
@@ -496,7 +496,7 @@ async function viewDashboard() {
           const s = byId(refs.students, p.student_id);
           const rem = Number(p.amount || 0) - Number(p.discount || 0) - Number(p.paid || 0);
           const d = daysBetween(p.due_date, todayISO());
-          return `<div class="flex" style="padding:7px 0;border-bottom:1px solid #f1f5fb"><div class="flex-1"><b>${esc(s?.name || '—')}</b><div class="t-sub">متأخر ${d} يوم</div></div><span class="badge bad">${money(rem)} ${currency()}</span>${s?.parent_phone ? `<a class="btn btn-sm" target="_blank" href="${waLink(s.parent_phone, fillTpl(S.settings?.reminder_template, { student: s.name, remaining: money(rem), period: periodLabel(p.period), center_phone: S.settings?.phone || '' }))}">${ic('wa')}</a>` : ''}</div>`;
+          return `<div class="flex" style="padding:7px 0;border-bottom:1px solid #f1f5fb"><div class="flex-1"><b>${esc(s?.name || '—')}</b><div class="t-sub">متأخر ${d} يوم</div></div><span class="badge bad">${money(rem)} ${currency()}</span>${s?.parent_phone ? `<a class="btn btn-sm" target="_blank" rel="noopener" href="${waLink(s.parent_phone, fillTpl(S.settings?.reminder_template, { student: s.name, remaining: money(rem), period: periodLabel(p.period), center_phone: S.settings?.phone || '' }))}">${ic('wa')}</a>` : ''}</div>`;
         }).join('') : '<div class="muted small">مفيش متأخرات. تمام 👌</div>'}
       </div>
     </div>
@@ -863,7 +863,7 @@ async function viewAttendance() {
     const tplAbs = S.settings?.absence_template, tplLate = S.settings?.late_template;
     const mkRow = (s, kind) => {
       const msg = fillTpl(kind === 'absent' ? tplAbs : tplLate, { student: s.name, group: g?.name || '', date: fmtDate(ATT.date), center_phone: S.settings?.phone || '' });
-      return `<div class="flex" style="padding:8px 0;border-bottom:1px solid #f1f5fb"><div class="flex-1"><b>${esc(s.name)}</b><div class="t-sub">${kind === 'absent' ? 'غايب' : 'متأخر'} · ${esc(s.parent_phone || 'مفيش رقم')}</div></div>${s.parent_phone ? `<a class="btn btn-sm btn-primary" target="_blank" href="${waLink(s.parent_phone, msg)}">${ic('wa')} واتساب</a>` : ''}</div>`;
+      return `<div class="flex" style="padding:8px 0;border-bottom:1px solid #f1f5fb"><div class="flex-1"><b>${esc(s.name)}</b><div class="t-sub">${kind === 'absent' ? 'غايب' : 'متأخر'} · ${esc(s.parent_phone || 'مفيش رقم')}</div></div>${s.parent_phone ? `<a class="btn btn-sm btn-primary" target="_blank" rel="noopener" href="${waLink(s.parent_phone, msg)}">${ic('wa')} واتساب</a>` : ''}</div>`;
     };
     const html = (absent.length || late.length) ? `<div class="card"><div class="card-head"><h2>رسائل ولي الأمر</h2><span class="hint">اضغط لفتح واتساب برسالة جاهزة</span></div><div class="card-pad">${absent.map(s => mkRow(s, 'absent')).join('')}${late.map(s => mkRow(s, 'late')).join('')}</div></div>` : '';
     $('#waBox').innerHTML = html;
@@ -1345,7 +1345,7 @@ async function viewReports() {
       <td><div class="t-name">${esc(r.s.name)}</div><div class="t-sub">${esc(yName(r.s.year_id))}</div></td>
       <td>${r.total}</td><td>${r.present}</td><td>${r.late}</td><td>${r.absent}</td>
       <td>${r.pct === null ? '<span class="muted">—</span>' : `<span class="badge ${r.pct >= 85 ? 'ok' : r.pct >= 70 ? 'warn' : 'bad'}">${r.pct}%</span>`}</td>
-      <td>${r.s.parent_phone && r.pct !== null && r.pct < 70 ? `<a class="btn btn-sm" target="_blank" href="${waLink(r.s.parent_phone, fillTpl('حضرتك، نسبة حضور {student} في السنتر {pct}% وحابين نطمن عليكم. للتواصل: {center_phone}', { student: r.s.name, pct: r.pct, center_phone: S.settings?.phone || '' }))}">${ic('wa')}</a>` : ''}</td>
+      <td>${r.s.parent_phone && r.pct !== null && r.pct < 70 ? `<a class="btn btn-sm" target="_blank" rel="noopener" href="${waLink(r.s.parent_phone, fillTpl('حضرتك، نسبة حضور {student} في السنتر {pct}% وحابين نطمن عليكم. للتواصل: {center_phone}', { student: r.s.name, pct: r.pct, center_phone: S.settings?.phone || '' }))}">${ic('wa')}</a>` : ''}</td>
     </tr>`).join('') : '<tr><td colspan="7" class="empty">مفيش بيانات حضور لسه</td></tr>'}
     </tbody></table></div></div>`;
     $('#repG').onchange = e => { gFilter = e.target.value; attRep(); };
@@ -1371,7 +1371,7 @@ async function viewReports() {
       const msg = fillTpl(S.settings?.reminder_template, { student: s?.name || '', remaining: money(x.rem), period: periodLabel(x.p.period), center_phone: S.settings?.phone || '' });
       return `<tr><td class="t-name">${esc(s?.name || '—')}</td><td class="small">${esc(periodLabel(x.p.period))}</td>
         <td><b>${money(x.rem)}</b></td><td><span class="badge bad">${x.d} يوم</span></td>
-        <td>${s?.parent_phone ? `<a class="btn btn-sm" target="_blank" href="${waLink(s.parent_phone, msg)}">${ic('wa')} تذكير</a>` : '<span class="muted small">مفيش رقم</span>'}</td></tr>`;
+        <td>${s?.parent_phone ? `<a class="btn btn-sm" target="_blank" rel="noopener" href="${waLink(s.parent_phone, msg)}">${ic('wa')} تذكير</a>` : '<span class="muted small">مفيش رقم</span>'}</td></tr>`;
     }).join('') : '<tr><td colspan="5" class="empty">مفيش متأخرات 🎉</td></tr>'}
     </tbody></table></div></div>`;
     const btn = $('#remindAll');
@@ -1452,7 +1452,7 @@ async function viewStaff() {
       <button class="btn btn-sm" data-copy="${esc(i.code)}">نسخ</button>
       <button class="btn btn-sm btn-danger" data-kill="${i.id}">إلغاء</button></div>`).join('') : '<div class="muted small">مفيش أكواد فعّالة</div>';
     $$('#invBody [data-copy]').forEach(b => b.onclick = () => { navigator.clipboard?.writeText(b.dataset.copy); toast('تم النسخ', 'ok'); });
-    $$('#invBody [data-kill]').forEach(b => b.onclick = async () => { await db.from('invites').update({ active: false }).eq('id', b.dataset.kill); loadInv(); });
+    $$('#invBody [data-kill]').forEach(b => b.onclick = async () => { try { await db.rpc('revoke_invite', { p_id: b.dataset.kill }); loadInv(); } catch (e) { toast(e.message, 'bad'); } });
   }
   if (isAdmin()) await loadInv();
   function memForm(m0) {
@@ -1584,7 +1584,7 @@ async function viewSettings() {
     try {
       if (S.settings) await must(db.from('settings').update(payload).eq('tenant_id', S.tenant.id));
       else await must(db.from('settings').insert({ tenant_id: S.tenant.id, ...payload }));
-      if (isAdmin() && S.tenant) await db.from('tenants').update({ name: payload.center_name || S.tenant.name }).eq('id', S.tenant.id);
+      if (isAdmin() && S.tenant) await db.rpc('rename_tenant', { p_name: payload.center_name || S.tenant.name });
       await loadRefs(true); toast('تم الحفظ', 'ok');
     } catch (e) { toast(e.message, 'bad'); }
   };
@@ -1628,92 +1628,457 @@ async function viewActivity() {
 /* ============================================================
    Super admin — tenants
    ============================================================ */
-async function viewTenants() {
-  if (!S.isSuper) { $('#view').innerHTML = '<div class="empty">مش متاح</div>'; return; }
-  const [tenants, students] = await Promise.all([
-    must(db.from('tenants').select('*').order('created_at')),
-    must(db.from('students').select('tenant_id'))
+/* ============================================================
+   لوحة المالك (Super Admin Console) — منفصلة تمامًا عن شاشات السنتر
+   كل الداتا بتيجي من RPCs بتتحقق من الدور على السيرفر
+   ============================================================ */
+const CONSOLE = { tab: 'overview', q: '', sort: 'new', ov: null, tenants: [], codes: [], log: [], validDays: 14 };
+const PLAN_LABEL = { basic: 'أساسي', pro: 'متقدم', owner: 'مالك النظام' };
+const MONTH_OPTS = [1, 2, 3, 6, 12, 24];
+
+function monthsLabel(m) {
+  m = Number(m || 0);
+  if (!m) return '—';
+  if (m === 1) return 'شهر';
+  if (m === 2) return 'شهرين';
+  if (m === 12) return 'سنة';
+  if (m === 24) return 'سنتين';
+  return m + ' شهور';
+}
+function addMonthsISO(months) {
+  const d = new Date();
+  d.setMonth(d.getMonth() + Number(months || 0));
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function addDaysISO(days) {
+  const d = new Date();
+  d.setDate(d.getDate() + Number(days || 0));
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function tenBadge(t) {
+  const s = t.status;
+  if (s === 'suspended') return '<span class="badge bad">موقوف</span>';
+  if (s === 'pending') return '<span class="badge warn">بانتظار التفعيل</span>';
+  if (s === 'trial') return '<span class="badge warn">تجريبي</span>';
+  if (s === 'expired' || s === 'late') return '<span class="badge bad">منتهي</span>';
+  if (t.sub_end && daysBetween(t.sub_end, todayISO()) > 0) return '<span class="badge bad">منتهي</span>';
+  return '<span class="badge ok">نشط</span>';
+}
+function codeBadge(s) {
+  const map = { available: ['ok', 'متاح'], used: ['', 'اتستخدم'], revoked: ['bad', 'ملغي'], expired: ['warn', 'منتهي'] };
+  const x = map[s] || ['', s];
+  return '<span class="badge ' + x[0] + '">' + x[1] + '</span>';
+}
+function copyText(txt) {
+  const done = () => toast('تم نسخ الكود', 'ok');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(txt).then(done).catch(() => fallbackCopy(txt, done));
+  } else fallbackCopy(txt, done);
+}
+function fallbackCopy(txt, done) {
+  const ta = document.createElement('textarea');
+  ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+  document.body.appendChild(ta); ta.select();
+  try { document.execCommand('copy'); done(); } catch (e) { toast('انسخ الكود يدوي: ' + txt, 'bad'); }
+  ta.remove();
+}
+function codeMessage(c) {
+  const owner = (c.owner_name || '').trim();
+  const line1 = 'أهلًا' + (owner ? ' ' + owner : '') + '، ده كود تفعيل سنتر «' + (c.tenant_name || '') + '» على ENGMS.';
+  const line2 = 'الكود: ' + c.code;
+  const line3 = 'صالح للتفعيل لحد ' + fmtDate(c.expires_at) + ' · الاشتراك ' + monthsLabel(c.months) + ' من يوم التفعيل.';
+  const line4 = 'افتح الرابط وسجّل حساب جديد واكتب الكود: ' + location.origin + location.pathname;
+  return [line1, line2, line3, line4].join('\n');
+}
+function codeWa(c) {
+  const phone = (c.phone || '').replace(/[^0-9]/g, '');
+  return 'https://wa.me/' + (phone ? (phone.startsWith('20') ? phone : '20' + phone.replace(/^0/, '')) : '') + '?text=' + encodeURIComponent(codeMessage(c));
+}
+
+async function viewConsole() {
+  if (!S.isSuper) { $('#view').innerHTML = '<div class="empty">الصفحة دي لصاحب النظام بس</div>'; return; }
+  $('#view').innerHTML = '<div class="empty">جار التحميل…</div>';
+  try { await loadConsole(); } catch (e) { $('#view').innerHTML = '<div class="card card-pad"><b>حصل خطأ</b><div class="muted small mt-s">' + esc(e.message || String(e)) + '</div></div>'; return; }
+  drawConsole();
+}
+
+async function loadConsole() {
+  const [ov, tenants, codes, log, cfg] = await Promise.all([
+    must(db.rpc('admin_overview')),
+    must(db.rpc('admin_tenants')),
+    must(db.rpc('admin_codes', { p_tenant: null })),
+    must(db.rpc('admin_log_list', { p_limit: 120 })),
+    must(db.rpc('admin_config'))
   ]);
-  const counts = {};
-  students.forEach(s => { counts[s.tenant_id] = (counts[s.tenant_id] || 0) + 1; });
-  const statusBadge = t => {
-    const overdue = t.sub_end && daysBetween(t.sub_end, todayISO()) > 0;
-    if (t.status === 'suspended') return '<span class="badge bad">موقوف</span>';
-    if (t.status === 'trial') return '<span class="badge warn">تجريبي</span>';
-    if (overdue) return '<span class="badge bad">متأخر</span>';
-    return '<span class="badge ok">نشط</span>';
-  };
+  CONSOLE.ov = ov || {};
+  CONSOLE.tenants = tenants || [];
+  CONSOLE.codes = codes || [];
+  CONSOLE.log = log || [];
+  CONSOLE.validDays = Number((cfg && cfg.code_valid_days) || 14);
+}
+
+function drawConsole() {
+  const o = CONSOLE.ov || {};
   $('#view').innerHTML = `
-  <div class="flex mb" style="flex-wrap:wrap">
-    <button class="btn" id="backupBtn">${ic('down')} نسخة احتياطية</button>
-    <div class="spacer"></div><button class="btn btn-primary" id="addTen">${ic('plus')} سنتر جديد</button></div>
-  <div class="grid g4 mb" id="tenStats"></div>
-  <div class="card"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>السنتر</th><th>الباقة</th><th>الحالة</th><th>ينتهي</th><th>طلاب</th><th>المبلغ</th><th></th></tr></thead><tbody id="tenBody"></tbody></table></div></div>`;
-  const active = tenants.filter(t => t.status !== 'suspended').length;
-  $('#tenStats').innerHTML = `
-    <div class="stat"><div class="ico">${ic('store')}</div><div><div class="k">السناتر</div><div class="v">${tenants.length}</div></div></div>
-    <div class="stat green"><div class="ico">${ic('check')}</div><div><div class="k">شغالة</div><div class="v">${active}</div></div></div>
-    <div class="stat"><div class="ico">${ic('users')}</div><div><div class="k">إجمالي الطلاب</div><div class="v">${students.length}</div></div></div>
-    <div class="stat amber"><div class="ico">${ic('cash')}</div><div><div class="k">إيراد الاشتراكات</div><div class="v">${money(tenants.reduce((a, t) => a + Number(t.amount || 0), 0))}</div></div></div>`;
-  $('#tenBody').innerHTML = tenants.length ? tenants.map(t => `<tr>
-    <td><div class="t-name">${esc(t.name)}</div><div class="t-sub">${esc(t.owner_name || '')} · ${esc(t.phone || '')}</div></td>
-    <td class="small">${esc(t.plan || '—')}</td><td>${statusBadge(t)}</td>
+  <div class="flex mb" style="flex-wrap:wrap;gap:8px">
+    <button class="btn btn-primary" id="cNew">${ic('plus')} مشترك جديد</button>
+    <button class="btn" id="cCfg">${ic('gear')} إعدادات الأكواد</button>
+    <button class="btn" id="cRefresh">${ic('check')} تحديث</button>
+    <div class="spacer"></div>
+    <span class="small muted">كود التفعيل صالح ${CONSOLE.validDays} يوم من إنشائه</span>
+  </div>
+  <div class="grid g4 mb">
+    <div class="stat"><div class="ico">${ic('store')}</div><div><div class="k">السناتر</div><div class="v">${o.tenants || 0}</div></div></div>
+    <div class="stat green"><div class="ico">${ic('check')}</div><div><div class="k">نشطة</div><div class="v">${o.active || 0}</div></div></div>
+    <div class="stat amber"><div class="ico">${ic('staff')}</div><div><div class="k">بانتظار التفعيل</div><div class="v">${o.pending || 0}</div></div></div>
+    <div class="stat red"><div class="ico">${ic('down')}</div><div><div class="k">منتهية</div><div class="v">${o.expired || 0}</div></div></div>
+  </div>
+  <div class="grid g4 mb">
+    <div class="stat"><div class="ico">${ic('users')}</div><div><div class="k">إجمالي الطلاب</div><div class="v">${money(o.students || 0)}</div></div></div>
+    <div class="stat green"><div class="ico">${ic('cash')}</div><div><div class="k">إجمالي التحصيل</div><div class="v">${money(o.collected || 0)} <small>جنيه</small></div></div></div>
+    <div class="stat red"><div class="ico">${ic('wallet')}</div><div><div class="k">مستحق غير محصل</div><div class="v">${money(o.due || 0)} <small>جنيه</small></div></div></div>
+    <div class="stat"><div class="ico">${ic('list')}</div><div><div class="k">أكواد متاحة</div><div class="v">${o.open_codes || 0}</div></div></div>
+  </div>
+  <div class="flex mb" style="gap:6px;flex-wrap:wrap">
+    ${[['tenants', 'السناتر'], ['codes', 'الأكواد'], ['log', 'السجل'], ['overview', 'ملخص']].map(([k, t]) =>
+      `<button class="btn btn-sm ${CONSOLE.tab === k ? 'btn-primary' : ''}" data-tab="${k}">${t}</button>`).join('')}
+  </div>
+  <div id="cPanel"></div>`;
+  $('#cNew').onclick = newSubscriber;
+  $('#cRefresh').onclick = () => viewConsole();
+  $('#cCfg').onclick = configModal;
+  $$('#view [data-tab]').forEach(b => b.onclick = () => { CONSOLE.tab = b.dataset.tab; drawConsole(); });
+  if (CONSOLE.tab === 'codes') drawCodes();
+  else if (CONSOLE.tab === 'log') drawLog();
+  else if (CONSOLE.tab === 'overview') drawSummary();
+  else drawTenants();
+}
+
+function filteredTenants() {
+  const q = CONSOLE.q.trim().toLowerCase();
+  let list = CONSOLE.tenants.slice();
+  if (q) list = list.filter(t => ((t.name || '') + ' ' + (t.owner_name || '') + ' ' + (t.phone || '')).toLowerCase().includes(q));
+  if (CONSOLE.sort === 'end') list.sort((a, b) => String(a.sub_end || '9999').localeCompare(String(b.sub_end || '9999')));
+  else if (CONSOLE.sort === 'name') list.sort((a, b) => String(a.name).localeCompare(String(b.name), 'ar'));
+  else if (CONSOLE.sort === 'students') list.sort((a, b) => (b.students || 0) - (a.students || 0));
+  return list;
+}
+
+function drawTenants() {
+  const list = filteredTenants();
+  $('#cPanel').innerHTML = `
+  <div class="flex mb" style="gap:8px;flex-wrap:wrap">
+    <input class="input" id="cQ" placeholder="ابحث باسم السنتر أو صاحبه أو الموبايل" value="${esc(CONSOLE.q)}" style="max-width:320px">
+    <select class="input" id="cSort" style="max-width:200px">
+      <option value="new" ${CONSOLE.sort === 'new' ? 'selected' : ''}>الأحدث</option>
+      <option value="end" ${CONSOLE.sort === 'end' ? 'selected' : ''}>الأقرب انتهاءً</option>
+      <option value="name" ${CONSOLE.sort === 'name' ? 'selected' : ''}>الاسم</option>
+      <option value="students" ${CONSOLE.sort === 'students' ? 'selected' : ''}>عدد الطلاب</option>
+    </select>
+    <div class="spacer"></div><span class="small muted">${list.length} سنتر</span>
+  </div>
+  <div class="card"><div class="tbl-wrap"><table class="tbl"><thead><tr>
+    <th>السنتر</th><th>الحالة</th><th>المدة</th><th>التفعيل</th><th>الانتهاء</th><th>متبقي</th><th>طلاب</th><th>محصل</th><th>آخر دخول</th><th></th>
+  </tr></thead><tbody>
+  ${list.length ? list.map(t => `<tr>
+    <td><div class="t-name">${esc(t.name)}</div><div class="t-sub">${esc(t.owner_name || '—')} · ${esc(t.phone || '')}</div></td>
+    <td>${tenBadge(t)}</td>
+    <td class="small">${monthsLabel(t.months)}</td>
+    <td class="small">${t.sub_start ? fmtDate(t.sub_start) : '—'}</td>
     <td class="small">${t.sub_end ? fmtDate(t.sub_end) : '—'}</td>
-    <td>${counts[t.id] || 0}</td><td>${money(t.amount)}</td>
-    <td><button class="btn btn-sm" data-ten="${t.id}">إدارة</button></td></tr>`).join('') : '<tr><td colspan="7" class="empty">مفيش سناتر</td></tr>';
-  $('#addTen').onclick = () => tenForm();
-  $('#backupBtn').onclick = async () => {
-    const b = $('#backupBtn'); b.disabled = true; b.textContent = '...';
-    try {
-      const dump = await must(db.rpc('export_dump'));
-      const blob = new Blob([JSON.stringify(dump, null, 2)], { type: 'application/json' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = 'engms-backup-' + todayISO() + '.json';
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-      toast('تم تنزيل النسخة الاحتياطية', 'ok');
-    } catch (e) { toast(e.message || 'حصل خطأ', 'bad'); }
-    b.disabled = false; b.innerHTML = ic('down') + ' نسخة احتياطية';
+    <td class="small">${t.days_left == null ? '—' : (t.days_left >= 0 ? t.days_left + ' يوم' : 'متأخر ' + Math.abs(t.days_left) + ' يوم')}</td>
+    <td>${t.students || 0}</td>
+    <td class="small">${money(t.collected || 0)}</td>
+    <td class="small muted">${t.last_login ? fmtDate(String(t.last_login).slice(0, 10)) : 'لسه'}</td>
+    <td style="white-space:nowrap">
+      <button class="btn btn-sm" data-view="${t.id}">إدارة</button>
+      <button class="btn btn-sm" data-renew="${t.id}">تمديد</button>
+    </td></tr>`).join('') : '<tr><td colspan="10" class="empty">مفيش سناتر لسه — اضغط «مشترك جديد»</td></tr>'}
+  </tbody></table></div></div>`;
+  const q = $('#cQ');
+  q.oninput = () => { CONSOLE.q = q.value; const p = q.selectionStart; drawTenants(); const nq = $('#cQ'); nq.focus(); nq.setSelectionRange(p, p); };
+  $('#cSort').onchange = e => { CONSOLE.sort = e.target.value; drawTenants(); };
+  $$('#cPanel [data-view]').forEach(b => b.onclick = () => tenantDetail(b.dataset.view));
+  $$('#cPanel [data-renew]').forEach(b => b.onclick = () => renewTenant(CONSOLE.tenants.find(t => t.id === b.dataset.renew)));
+}
+
+function drawCodes() {
+  const list = CONSOLE.codes;
+  $('#cPanel').innerHTML = `
+  <div class="flex mb" style="gap:8px;flex-wrap:wrap"><div class="spacer"></div>
+    <span class="small muted">${list.length} كود · المتاح ${list.filter(c => c.status === 'available').length}</span></div>
+  <div class="card"><div class="tbl-wrap"><table class="tbl"><thead><tr>
+    <th>الكود</th><th>السنتر</th><th>المدة</th><th>صالح لحد</th><th>الحالة</th><th>استُخدم</th><th></th>
+  </tr></thead><tbody>
+  ${list.length ? list.map(c => `<tr>
+    <td><span dir="ltr" style="font-weight:800;letter-spacing:1px">${esc(c.code)}</span></td>
+    <td><div class="t-name">${esc(c.tenant_name || '—')}</div><div class="t-sub">${esc(c.owner_name || '')} · ${esc(c.phone || '')}</div></td>
+    <td class="small">${monthsLabel(c.months)}</td>
+    <td class="small">${c.expires_at ? fmtDate(c.expires_at) : '—'}</td>
+    <td>${codeBadge(c.status)}</td>
+    <td class="small muted">${c.used_at ? fmtDate(String(c.used_at).slice(0, 10)) + (c.used_by_email ? ' · ' + esc(c.used_by_email) : '') : '—'}</td>
+    <td style="white-space:nowrap">
+      <button class="btn btn-sm" data-copy="${esc(c.code)}">نسخ</button>
+      <a class="btn btn-sm" href="${codeWa(c)}" target="_blank" rel="noopener">واتساب</a>
+      ${c.status === 'available' ? `<button class="btn btn-sm" data-ext="${c.id}">تمديد</button>
+      <button class="btn btn-sm btn-danger" data-rev="${c.id}">إلغاء</button>` : ''}
+      <button class="btn btn-sm" data-repl="${c.tenant_id}" data-months="${c.months || 1}">بديل</button>
+      <button class="btn btn-sm" data-ten="${c.tenant_id}">السنتر</button>
+    </td></tr>`).join('') : '<tr><td colspan="7" class="empty">مفيش أكواد</td></tr>'}
+  </tbody></table></div></div>`;
+  $$('#cPanel [data-copy]').forEach(b => b.onclick = () => copyText(b.dataset.copy));
+  $$('#cPanel [data-ext]').forEach(b => b.onclick = () => extendCode(b.dataset.ext));
+  $$('#cPanel [data-rev]').forEach(b => b.onclick = async () => {
+    if (!await confirmBox('إلغاء الكود', 'الكود هيتلغي ومش هينفع يتفعّل. تحب نولّد بديل؟')) return;
+    try { await must(db.rpc('admin_revoke_code', { p_id: b.dataset.rev })); toast('تم إلغاء الكود', 'ok'); await viewConsole(); } catch (e) { toast(e.message, 'bad'); }
+  });
+  $$('#cPanel [data-repl]').forEach(b => b.onclick = () => makeCode(b.dataset.repl, Number(b.dataset.months) || 1));
+  $$('#cPanel [data-ten]').forEach(b => b.onclick = () => tenantDetail(b.dataset.ten));
+}
+
+function drawLog() {
+  const list = CONSOLE.log;
+  $('#cPanel').innerHTML = `<div class="card"><div class="tbl-wrap"><table class="tbl"><thead><tr>
+    <th>الوقت</th><th>العملية</th><th>التفاصيل</th><th>السنتر</th><th>بواسطة</th>
+  </tr></thead><tbody>
+  ${list.length ? list.map(l => `<tr>
+    <td class="small muted" dir="ltr">${esc(String(l.created_at || '').replace('T', ' ').slice(0, 16))}</td>
+    <td class="small" style="font-weight:700">${esc(l.action)}</td>
+    <td class="small">${esc(l.detail || '')}</td>
+    <td class="small">${esc(l.tenant_name || '—')}</td>
+    <td class="small muted">${esc(l.actor_email || '—')}</td>
+  </tr>`).join('') : '<tr><td colspan="5" class="empty">مفيش عمليات مسجلة</td></tr>'}
+  </tbody></table></div></div>`;
+}
+
+function drawSummary() {
+  const o = CONSOLE.ov || {};
+  const soon = CONSOLE.tenants.filter(t => t.sub_end && t.days_left != null && t.days_left >= 0 && t.days_left <= 14);
+  $('#cPanel').innerHTML = `
+  <div class="grid g3 mb">
+    <div class="stat"><div class="ico">${ic('cash')}</div><div><div class="k">قيمة اشتراكات نشطة</div><div class="v">${money(o.subs_value || 0)}</div></div></div>
+    <div class="stat amber"><div class="ico">${ic('staff')}</div><div><div class="k">هينتهي خلال ١٤ يوم</div><div class="v">${o.expiring_soon || 0}</div></div></div>
+    <div class="stat"><div class="ico">${ic('list')}</div><div><div class="k">أكواد اتستخدمت</div><div class="v">${o.used_codes || 0}</div></div></div>
+  </div>
+  <div class="card">
+    <div class="card-head"><h2>اشتراكات قربت تخلص</h2></div>
+    <div class="card-pad">
+      ${soon.length ? soon.map(t => `<div class="flex" style="padding:8px 0;border-bottom:1px solid #f1f5fb">
+        <div class="flex-1"><b>${esc(t.name)}</b><div class="t-sub">${esc(t.owner_name || '')} · ${esc(t.phone || '')}</div></div>
+        <span class="badge ${t.days_left <= 3 ? 'bad' : 'warn'}">فاضل ${t.days_left} يوم</span>
+        <button class="btn btn-sm" data-renew2="${t.id}">تمديد</button></div>`).join('') : '<div class="muted small">مفيش اشتراكات قربت تخلص 👌</div>'}
+    </div>
+  </div>`;
+  $$('#cPanel [data-renew2]').forEach(b => b.onclick = () => renewTenant(CONSOLE.tenants.find(t => t.id === b.dataset.renew2)));
+}
+
+/* ---------- modals ---------- */
+function configModal() {
+  const m = modal(`
+    <div class="modal-head"><h3>إعدادات الأكواد</h3><button class="x" data-close>×</button></div>
+    <div class="modal-body">
+      <label class="f"><span>مدة صلاحية كود التفعيل (بالأيام)</span>
+        <input class="input" type="number" id="cfgDays" min="1" max="365" value="${CONSOLE.validDays}"></label>
+      <div class="small muted">الكود الجديد بيتولد بتاريخ صلاحية = النهاردة + المدة دي. لو عدّت، الكود يبقى منتهي ومش هيفعّل حاجة.</div>
+    </div>
+    <div class="modal-foot"><button class="btn btn-primary" id="cfgSave">حفظ</button><button class="btn" data-close>إلغاء</button></div>`);
+  m.querySelector('#cfgSave').onclick = async () => {
+    const v = m.querySelector('#cfgDays').value;
+    try { await must(db.rpc('admin_set_config', { p_key: 'code_valid_days', p_value: String(v) })); closeModal(); toast('تم الحفظ', 'ok'); await viewConsole(); }
+    catch (e) { toast(e.message, 'bad'); }
   };
-  $('#tenBody').onclick = e => { const b = e.target.closest('[data-ten]'); if (b) tenForm(tenants.find(t => t.id === b.dataset.ten)); };
-  function tenForm(t) {
-    const isNew = !t;
-    t = t || { id: '', name: '', owner_name: '', phone: '', plan: 'basic', status: 'trial', sub_end: '', amount: 0 };
-    const m = modal(`
-      <div class="modal-head"><h3>${isNew ? 'سنتر جديد' : 'إدارة ' + esc(t.name)}</h3><button class="x" data-close>×</button></div>
-      <div class="modal-body">
-        <label class="f"><span>اسم السنتر</span><input class="input" id="tName" value="${esc(t.name)}"></label>
-        <div class="row"><label class="f flex-1"><span>صاحب السنتر</span><input class="input" id="tOwner" value="${esc(t.owner_name || '')}"></label>
-        <label class="f flex-1"><span>الموبايل</span><input class="input" id="tPhone" value="${esc(t.phone || '')}" dir="ltr"></label></div>
-        <div class="row"><label class="f flex-1"><span>الباقة</span><select class="input" id="tPlan">
-          ${['basic', 'pro', 'owner'].map(p => `<option value="${p}" ${t.plan === p ? 'selected' : ''}>${p === 'owner' ? 'مالك النظام' : p}</option>`).join('')}
-        </select></label>
-        <label class="f flex-1"><span>الحالة</span><select class="input" id="tStatus">
-          ${['trial', 'active', 'late', 'suspended'].map(s => `<option value="${s}" ${t.status === s ? 'selected' : ''}>${({ trial: 'تجريبي', active: 'نشط', late: 'متأخر', suspended: 'موقوف' })[s]}</option>`).join('')}
-        </select></label></div>
-        <div class="row"><label class="f flex-1"><span>ينتهي في</span><input class="input" type="date" id="tEnd" value="${esc(t.sub_end || '')}"></label>
-        <label class="f flex-1"><span>قيمة الاشتراك</span><input class="input" type="number" id="tAmt" value="${Number(t.amount || 0)}"></label></div>
-        <div id="tInvite"></div>
+}
+
+function newSubscriber() {
+  const m = modal(`
+    <div class="modal-head"><h3>مشترك جديد</h3><button class="x" data-close>×</button></div>
+    <div class="modal-body">
+      <label class="f"><span>اسم السنتر</span><input class="input" id="nsName" placeholder="مثال: سنتر النخبة"></label>
+      <div class="row">
+        <label class="f flex-1"><span>اسم صاحبه</span><input class="input" id="nsOwner" placeholder="الاسم بالكامل"></label>
+        <label class="f flex-1"><span>الموبايل (واتساب)</span><input class="input" id="nsPhone" dir="ltr" placeholder="01xxxxxxxxx"></label>
       </div>
-      <div class="modal-foot"><button class="btn btn-primary" id="saveTen">حفظ</button><button class="btn" data-close>إلغاء</button></div>`);
-    m.querySelector('#saveTen').onclick = async () => {
-      const payload = { name: m.querySelector('#tName').value.trim(), owner_name: m.querySelector('#tOwner').value.trim(), phone: m.querySelector('#tPhone').value.trim(), plan: m.querySelector('#tPlan').value, status: m.querySelector('#tStatus').value, sub_end: m.querySelector('#tEnd').value || null, amount: Number(m.querySelector('#tAmt').value || 0) };
-      if (!payload.name) return toast('اكتب اسم السنتر', 'bad');
-      try {
-        if (isNew) {
-          const r = await must(db.rpc('create_tenant', { p_name: payload.name, p_owner: payload.owner_name, p_phone: payload.phone, p_plan: payload.plan, p_end: payload.sub_end, p_amount: payload.amount }));
-          m.querySelector('#tInvite').innerHTML = `<div class="card card-pad" style="background:#eef4ff;border-color:#c7dbff"><div class="small" style="font-weight:800">كود دخول صاحب السنتر</div><div style="font-size:22px;font-weight:800;letter-spacing:2px">${esc(r.invite)}</div><div class="small muted">يديه لصاحب السنتر يسجل بيه كمدير.</div></div>`;
-          toast('تم إنشاء السنتر', 'ok');
-          await viewTenants();
-        } else {
-          await must(db.rpc('set_tenant', { p_tenant: t.id, p_plan: payload.plan, p_status: payload.status, p_end: payload.sub_end, p_amount: payload.amount }));
-          await must(db.from('tenants').update({ name: payload.name, owner_name: payload.owner_name, phone: payload.phone }).eq('id', t.id));
-          closeModal(); await viewTenants(); toast('تم الحفظ', 'ok');
-        }
-      } catch (e) { toast(e.message, 'bad'); }
-    };
-  }
+      <div class="row">
+        <label class="f flex-1"><span>الباقة</span><select class="input" id="nsPlan">
+          <option value="basic">أساسي</option><option value="pro">متقدم</option></select></label>
+        <label class="f flex-1"><span>مدة الاشتراك</span><select class="input" id="nsMonths">
+          ${MONTH_OPTS.map(x => `<option value="${x}" ${x === 1 ? 'selected' : ''}>${monthsLabel(x)}</option>`).join('')}</select></label>
+        <label class="f flex-1"><span>المبلغ</span><input class="input" type="number" id="nsAmount" value="0"></label>
+      </div>
+      <label class="f"><span>ملاحظات</span><input class="input" id="nsNotes" placeholder="اختياري"></label>
+      <div class="card card-pad" id="nsSummary" style="background:#f5f9ff;border-color:#dbe8ff"></div>
+    </div>
+    <div class="modal-foot"><button class="btn btn-primary" id="nsSave">حفظ وتوليد كود</button><button class="btn" data-close>إلغاء</button></div>`);
+  const upd = () => {
+    const months = Number(m.querySelector('#nsMonths').value);
+    const end = addMonthsISO(months);
+    m.querySelector('#nsSummary').innerHTML =
+      `<div class="small" style="font-weight:700">لو اتفعّل النهاردة: الاشتراك لحد <span dir="ltr">${fmtDate(end)}</span> (${monthsLabel(months)})</div>
+       <div class="small muted">كود التفعيل صالح لحد <span dir="ltr">${fmtDate(addDaysISO(CONSOLE.validDays))}</span> — والاشتراك يبدأ من يوم التفعيل مش من النهاردة.</div>`;
+  };
+  m.querySelector('#nsMonths').onchange = upd; upd();
+  m.querySelector('#nsSave').onclick = async () => {
+    const name = m.querySelector('#nsName').value.trim();
+    if (!name) return toast('اكتب اسم السنتر', 'bad');
+    const btn = m.querySelector('#nsSave'); btn.disabled = true;
+    try {
+      const r = await must(db.rpc('admin_save_tenant', {
+        p_id: null, p_name: name,
+        p_owner: m.querySelector('#nsOwner').value.trim(),
+        p_phone: m.querySelector('#nsPhone').value.trim(),
+        p_plan: m.querySelector('#nsPlan').value,
+        p_months: Number(m.querySelector('#nsMonths').value),
+        p_amount: Number(m.querySelector('#nsAmount').value || 0),
+        p_status: 'pending',
+        p_notes: m.querySelector('#nsNotes').value.trim()
+      }));
+      await viewConsole();
+      codeCard({ code: r.code, tenant_name: name, owner_name: m.querySelector('#nsOwner').value.trim(), phone: m.querySelector('#nsPhone').value.trim(), months: r.months, expires_at: addDaysISO(CONSOLE.validDays) });
+    } catch (e) { toast(e.message, 'bad'); btn.disabled = false; }
+  };
+}
+
+function codeCard(c) {
+  const m = modal(`
+    <div class="modal-head"><h3>كود تفعيل «${esc(c.tenant_name || '')}»</h3><button class="x" data-close>×</button></div>
+    <div class="modal-body">
+      <div class="card card-pad" style="background:#eef4ff;border-color:#c7dbff;text-align:center">
+        <div class="small" style="font-weight:800">كود التفعيل</div>
+        <div dir="ltr" style="font-size:26px;font-weight:800;letter-spacing:2px;margin:6px 0">${esc(c.code)}</div>
+        <div class="small muted">${monthsLabel(c.months)} · صالح لحد ${fmtDate(c.expires_at)}</div>
+      </div>
+      <div class="small muted">الكود بيتفعّل مرة واحدة بس، والاشتراك يبدأ من يوم التفعيل.</div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-primary" id="ccCopy">نسخ</button>
+      <a class="btn" id="ccWa" href="${codeWa(c)}" target="_blank" rel="noopener">${ic('wa')} ابعت واتساب</a>
+      <button class="btn" data-close>تم</button>
+    </div>`);
+  m.querySelector('#ccCopy').onclick = () => copyText(c.code);
+}
+
+function renewTenant(t) {
+  if (!t) return;
+  const m = modal(`
+    <div class="modal-head"><h3>تمديد «${esc(t.name)}»</h3><button class="x" data-close>×</button></div>
+    <div class="modal-body">
+      <div class="small muted">الانتهاء الحالي: ${t.sub_end ? fmtDate(t.sub_end) : 'لسه مش متفعل'}</div>
+      <label class="f"><span>المدة</span><select class="input" id="rnMonths">
+        ${MONTH_OPTS.map(x => `<option value="${x}" ${x === 1 ? 'selected' : ''}>${monthsLabel(x)}</option>`).join('')}</select></label>
+      <label class="f"><span>المبلغ المدفوع</span><input class="input" type="number" id="rnAmount" value="${Number(t.amount || 0)}"></label>
+      <div class="small" id="rnPreview"></div>
+    </div>
+    <div class="modal-foot"><button class="btn btn-primary" id="rnSave">تمديد</button><button class="btn" data-close>إلغاء</button></div>`);
+  const upd = () => {
+    const months = Number(m.querySelector('#rnMonths').value);
+    const base = t.sub_end && daysBetween(t.sub_end, todayISO()) <= 0 ? t.sub_end : todayISO();
+    m.querySelector('#rnPreview').innerHTML = 'هينتهي في <b dir="ltr">' + fmtDate(addMonthsISOFrom(base, months)) + '</b>';
+  };
+  m.querySelector('#rnMonths').onchange = upd; upd();
+  m.querySelector('#rnSave').onclick = async () => {
+    try {
+      await must(db.rpc('admin_renew', { p_tenant: t.id, p_months: Number(m.querySelector('#rnMonths').value), p_amount: Number(m.querySelector('#rnAmount').value || 0) }));
+      closeModal(); toast('تم التمديد', 'ok'); await viewConsole();
+    } catch (e) { toast(e.message, 'bad'); }
+  };
+}
+function addMonthsISOFrom(baseISO, months) {
+  const d = new Date(baseISO + 'T00:00:00');
+  d.setMonth(d.getMonth() + Number(months || 0));
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+
+async function makeCode(tenantId, months) {
+  const m = modal(`
+    <div class="modal-head"><h3>كود جديد</h3><button class="x" data-close>×</button></div>
+    <div class="modal-body">
+      <label class="f"><span>مدة الاشتراك</span><select class="input" id="mcMonths">
+        ${MONTH_OPTS.map(x => `<option value="${x}" ${Number(months) === x ? 'selected' : ''}>${monthsLabel(x)}</option>`).join('')}</select></label>
+      <div class="small muted">الكود صالح للتفعيل ${CONSOLE.validDays} يوم، والاشتراك يبدأ من يوم التفعيل.</div>
+    </div>
+    <div class="modal-foot"><button class="btn btn-primary" id="mcGo">توليد</button><button class="btn" data-close>إلغاء</button></div>`);
+  m.querySelector('#mcGo').onclick = async () => {
+    try {
+      const r = await must(db.rpc('admin_new_code', { p_tenant: tenantId, p_months: Number(m.querySelector('#mcMonths').value), p_days: null }));
+      const t = CONSOLE.tenants.find(x => x.id === tenantId) || {};
+      await viewConsole();
+      codeCard({ code: r.code, tenant_name: t.name, owner_name: t.owner_name, phone: t.phone, months: r.months, expires_at: addDaysISO(CONSOLE.validDays) });
+    } catch (e) { toast(e.message, 'bad'); }
+  };
+}
+
+async function extendCode(codeId) {
+  const m = modal(`
+    <div class="modal-head"><h3>تمديد صلاحية الكود</h3><button class="x" data-close>×</button></div>
+    <div class="modal-body">
+      <label class="f"><span>زيادة (أيام)</span><select class="input" id="ecDays">
+        ${[7, 14, 30, 60, 90].map(d => `<option value="${d}" ${d === 14 ? 'selected' : ''}>${d} يوم</option>`).join('')}</select></label>
+    </div>
+    <div class="modal-foot"><button class="btn btn-primary" id="ecGo">تمديد</button><button class="btn" data-close>إلغاء</button></div>`);
+  m.querySelector('#ecGo').onclick = async () => {
+    try { await must(db.rpc('admin_extend_code', { p_id: codeId, p_days: Number(m.querySelector('#ecDays').value) })); closeModal(); toast('تم التمديد', 'ok'); await viewConsole(); }
+    catch (e) { toast(e.message, 'bad'); }
+  };
+}
+
+async function tenantDetail(id) {
+  let d;
+  try { d = await must(db.rpc('admin_tenant', { p_id: id })); } catch (e) { return toast(e.message, 'bad'); }
+  const t = d.tenant || {};
+  const st = d.stats || {};
+  const m = modal(`
+    <div class="modal-head"><h3>${esc(t.name || '')}</h3><button class="x" data-close>×</button></div>
+    <div class="modal-body">
+      <div class="grid g3 mb">
+        <div class="stat"><div><div class="k">الطلاب</div><div class="v">${st.students || 0}</div></div></div>
+        <div class="stat"><div><div class="k">المحصل</div><div class="v">${money(st.collected || 0)}</div></div></div>
+        <div class="stat"><div><div class="k">المستحق</div><div class="v">${money(st.due || 0)}</div></div></div>
+      </div>
+      <div class="small mb">${tenBadge(t)} · ${monthsLabel(t.months)} · من ${t.sub_start ? fmtDate(t.sub_start) : '—'} لحد ${t.sub_end ? fmtDate(t.sub_end) : '—'}</div>
+      <div class="row">
+        <label class="f flex-1"><span>اسم السنتر</span><input class="input" id="dtName" value="${esc(t.name || '')}"></label>
+        <label class="f flex-1"><span>صاحبه</span><input class="input" id="dtOwner" value="${esc(t.owner_name || '')}"></label>
+      </div>
+      <div class="row">
+        <label class="f flex-1"><span>الموبايل</span><input class="input" id="dtPhone" dir="ltr" value="${esc(t.phone || '')}"></label>
+        <label class="f flex-1"><span>الباقة</span><select class="input" id="dtPlan">
+          ${['basic', 'pro', 'owner'].map(p => `<option value="${p}" ${t.plan === p ? 'selected' : ''}>${PLAN_LABEL[p]}</option>`).join('')}</select></label>
+        <label class="f flex-1"><span>المبلغ</span><input class="input" type="number" id="dtAmount" value="${Number(t.amount || 0)}"></label>
+      </div>
+      <div class="flex mb" style="gap:6px;flex-wrap:wrap">
+        <button class="btn btn-sm" id="dtRenew">تمديد</button>
+        <button class="btn btn-sm" id="dtCode">كود جديد</button>
+        <button class="btn btn-sm ${t.status === 'suspended' ? '' : 'btn-danger'}" id="dtToggle">${t.status === 'suspended' ? 'فتح السنتر' : 'إيقاف السنتر'}</button>
+      </div>
+      <div class="small" style="font-weight:800;margin-top:6px">الأكواد</div>
+      <div class="tbl-wrap mb"><table class="tbl"><tbody>
+        ${(d.codes || []).length ? d.codes.map(c => `<tr><td dir="ltr" class="small" style="font-weight:800">${esc(c.code)}</td>
+          <td class="small">${monthsLabel(c.months)}</td><td>${codeBadge(c.display_status || c.status)}</td>
+          <td class="small muted">${c.used_at ? fmtDate(String(c.used_at).slice(0, 10)) + ' · ' + esc(c.used_by_email || '') : (c.expires_at ? 'لحد ' + fmtDate(c.expires_at) : '')}</td></tr>`).join('') : '<tr><td class="empty">مفيش أكواد</td></tr>'}
+      </tbody></table></div>
+      <div class="small" style="font-weight:800">آخر العمليات</div>
+      <div class="small muted">${(d.log || []).length ? d.log.map(l => esc(l.action) + ' · ' + esc(l.detail || '') + ' · ' + fmtDate(String(l.created_at).slice(0, 10))).join('<br>') : 'مفيش'}</div>
+    </div>
+    <div class="modal-foot"><button class="btn btn-primary" id="dtSave">حفظ</button><button class="btn" data-close>إغلاق</button></div>`, { wide: true });
+  m.querySelector('#dtSave').onclick = async () => {
+    try {
+      await must(db.rpc('admin_save_tenant', {
+        p_id: t.id, p_name: m.querySelector('#dtName').value.trim(),
+        p_owner: m.querySelector('#dtOwner').value.trim(), p_phone: m.querySelector('#dtPhone').value.trim(),
+        p_plan: m.querySelector('#dtPlan').value, p_months: t.months || 1,
+        p_amount: Number(m.querySelector('#dtAmount').value || 0), p_status: t.status, p_notes: t.notes || null
+      }));
+      closeModal(); toast('تم الحفظ', 'ok'); await viewConsole();
+    } catch (e) { toast(e.message, 'bad'); }
+  };
+  m.querySelector('#dtRenew').onclick = () => { closeModal(); renewTenant(t); };
+  m.querySelector('#dtCode').onclick = () => { closeModal(); makeCode(t.id, t.months || 1); };
+  m.querySelector('#dtToggle').onclick = async () => {
+    try {
+      await must(db.rpc('admin_set_status', { p_tenant: t.id, p_status: t.status === 'suspended' ? 'active' : 'suspended' }));
+      closeModal(); toast('تم التحديث', 'ok'); await viewConsole();
+    } catch (e) { toast(e.message, 'bad'); }
+  };
 }
 
 /* ============================================================
