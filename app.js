@@ -1726,7 +1726,7 @@ async function viewPlan() {
   const t = S.tenant || {};
   const isOwnerPlan = t.plan === 'owner';
   const end = t.sub_end || t.trial_ends || null;
-  const left = end ? -daysBetween(todayISO(), end) : null;
+  const left = end ? daysBetween(todayISO(), end) : null;
   const overdue = end ? daysBetween(end, todayISO()) > 0 : false;
   const st = t.status === 'suspended' ? { t: 'موقوف', c: 'bad' }
     : (overdue ? { t: 'متأخر', c: 'bad' }
