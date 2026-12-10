@@ -211,6 +211,7 @@ function setupScreen() {
       <label class="f"><span>اسم السنتر</span><input class="input" name="center" required placeholder="سنتر ..."></label>
       <label class="f"><span>اسمك</span><input class="input" name="name" required value="${esc(S.user?.user_metadata?.name || '')}"></label>
       <label class="f"><span>رقم الموبايل</span><input class="input" name="phone" dir="ltr" placeholder="01xxxxxxxxx"></label>
+      <label class="f"><span>كود التشغيل</span><input class="input" name="code" required dir="ltr" placeholder="ZYNTRA-XXXXXXXX" autocomplete="off"><span class="small muted">الكود اللي وصلك من إدارة Zyntra. من غيره مفيش حد يقدر يبقى مالك النظام.</span></label>
       <button class="btn btn-primary btn-block" type="submit">إنشاء السنتر</button>
     </form>
   </div></div>`;
@@ -219,10 +220,14 @@ function setupScreen() {
     const f = new FormData(e.target);
     const btn = e.target.querySelector('button'); btn.disabled = true;
     try {
-      await must(db.rpc('bootstrap', { p_center: f.get('center'), p_name: f.get('name'), p_phone: f.get('phone') }));
+      await must(db.rpc('bootstrap', { p_center: f.get('center'), p_name: f.get('name'), p_phone: f.get('phone'), p_code: (f.get('code') || '').trim() }));
       toast('تم إنشاء السنتر', 'ok');
       await start();
-    } catch (err) { toast(err.message || 'حصل خطأ', 'bad'); btn.disabled = false; }
+    } catch (err) {
+      const msg = String(err.message || '');
+      toast(msg.includes('bad_setup_code') ? 'كود التشغيل مش صح' : (msg.includes('already_initialized') ? 'النظام متظبط بالفعل' : (msg || 'حصل خطأ')), 'bad');
+      btn.disabled = false;
+    }
   };
 }
 

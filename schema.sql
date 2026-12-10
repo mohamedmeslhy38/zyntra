@@ -418,3 +418,46 @@ revoke execute on function zyntra.join_with_code(text,text,text) from anon;
 revoke execute on function zyntra.create_tenant(text,text,text,text,date,numeric) from anon;
 revoke execute on function zyntra.set_tenant(uuid,text,text,date,numeric) from anon;
 revoke execute on function zyntra.new_invite(text) from anon;
+-- close the "first signup becomes owner" path: setup code lives server-side
+create table if not exists zyntra.platform_config(
+  key text primary key,
+  value text not null,
+  created_at timestamptz not null default now()
+);
+alter table zyntra.platform_config enable row level security;
+revoke all on zyntra.platform_config from anon;
+revoke all on zyntra.platform_config from authenticated;
+
+insert into zyntra.platform_config(key, value)
+values ('setup_code', 'ZYNTRA-' || upper(substr(replace(gen_random_uuid()::text,'-',''),1,8)))
+on conflict (key) do nothing;
+
+create or replace function zyntra.bootstrap(p_center text, p_name text, p_phone text, p_code text)
+returns json language plpgsql security definer set search_path = public, auth as $$
+declare v_tid uuid; v_code text;
+begin
+  if auth.uid() is null then raise exception 'not_signed_in'; end if;
+  if exists(select 1 from zyntra.super_admins) then raise exception 'already_initialized'; end if;
+  if not exists (
+    select 1 from zyntra.platform_config
+    where key = 'setup_code' and upper(trim(value)) = upper(trim(coalesce(p_code,'')))
+  ) then
+    raise exception 'bad_setup_code';
+  end if;
+  insert into zyntra.super_admins(user_id) values (auth.uid());
+  insert into zyntra.tenants(name, owner_name, phone, status, plan, sub_start)
+    values (coalesce(nullif(trim(p_center),''),'سنترى'), p_name, p_phone, 'active', 'owner', current_date)
+    returning id into v_tid;
+  insert into zyntra.members(tenant_id, user_id, name, phone, role, email)
+    values (v_tid, auth.uid(), coalesce(nullif(trim(p_name),''),'المدير'), p_phone, 'admin', auth.jwt()->>'email');
+  insert into zyntra.settings(tenant_id, center_name, phone) values (v_tid, p_center, p_phone);
+  v_code := upper(substr(replace(gen_random_uuid()::text,'-',''),1,8));
+  insert into zyntra.invites(tenant_id, code, role) values (v_tid, v_code, 'assistant');
+  return json_build_object('tenant_id', v_tid, 'invite', v_code);
+end $$;
+
+revoke execute on function zyntra.bootstrap(text,text,text,text) from anon;
+grant execute on function zyntra.bootstrap(text,text,text,text) to authenticated;
+drop function if exists zyntra.bootstrap(text,text,text);
+
+select value as setup_code from zyntra.platform_config where key = 'setup_code';
