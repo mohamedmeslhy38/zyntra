@@ -1,5 +1,5 @@
 /* ENGMS service worker — network-first so a new deploy always lands, cache as offline fallback */
-const VERSION = 'engms-v5';
+const VERSION = 'engms-v6';
 const SHELL = ['./', './index.html', './app.css', './app.js', './boot.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
