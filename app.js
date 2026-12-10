@@ -232,7 +232,13 @@ function setupScreen() {
       await start();
     } catch (err) {
       const msg = String(err.message || '');
-      toast(msg.includes('bad_setup_code') ? 'كود التشغيل مش صح' : (msg.includes('already_initialized') ? 'النظام متظبط بالفعل' : (msg || 'حصل خطأ')), 'bad');
+      const say = msg.includes('bad_setup_code') ? 'كود التشغيل مش صح — راجع الكود اللي وصلك'
+        : msg.includes('already_initialized') ? 'النظام متظبط بالفعل — اعمل تحديث للصفحة'
+        : msg.includes('too_many_attempts') ? 'جرّبت كتير — استنى ساعة وجرب تاني'
+        : msg.includes('not_signed_in') ? 'حسابك مش مسجل — اعمل خروج وادخل تاني'
+        : /PGRST202|Could not find the function|schema cache/i.test(msg) ? 'الصفحة عندك قديمة — اعمل تحديث (اسحب لتحت) وجرب تاني'
+        : (msg || 'حصل خطأ');
+      toast(say, 'bad');
       btn.disabled = false;
     }
   };
