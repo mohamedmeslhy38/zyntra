@@ -103,6 +103,7 @@ const can = area => {
   if (r === 'admin') return true;
   if (r === 'assistant') return ['dashboard','students','groups','attendance','qr','payments','expenses','reports'].includes(area);
   if (r === 'teacher') return ['dashboard','students','groups','attendance','qr','exams','reports'].includes(area);
+  if (r === 'student' || r === 'parent') return ['portal'].includes(area);
   return ['dashboard'].includes(area);
 };
 const isAdmin = () => S.role === 'admin' || S.isSuper;
@@ -197,6 +198,7 @@ async function start() {
   if (!acc.initialized) return setupScreen();
   if (!S.tenant && !S.isSuper) return joinScreen();
   if (S.tenant) await loadRefs(true);
+  if (S.role === 'student' || S.role === 'parent') return renderPortal();
   renderShell();
   route();
 }
@@ -375,6 +377,63 @@ function qrSvg(text, cell) {
   } catch (e) { return ''; }
 }
 
+/* ---------- Excel (CSV) import / export ---------- */
+function csvCell(v) {
+  const t = v == null ? '' : String(v);
+  return /[",\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+}
+function csvDownload(name, header, rows) {
+  const csv = '\uFEFF' + [header, ...rows].map(r => r.map(csvCell).join(',')).join('\r\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+function parseCsv(text) {
+  const t = String(text).replace(/^\uFEFF/, '');
+  const rows = []; let row = [], cur = '', q = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q) {
+      if (c === '"') { if (t[i + 1] === '"') { cur += '"'; i++; } else q = false; }
+      else cur += c;
+    } else if (c === '"') q = true;
+    else if (c === ',') { row.push(cur); cur = ''; }
+    else if (c === '\n') { row.push(cur); cur = ''; rows.push(row); row = []; }
+    else if (c !== '\r') cur += c;
+  }
+  if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
+  return rows.filter(r => r.some(x => String(x).trim() !== ''));
+}
+function pickCsv(cb) {
+  const inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = '.csv,text/csv,text/plain';
+  inp.onchange = () => {
+    const f = inp.files && inp.files[0];
+    if (!f) return;
+    const r = new FileReader();
+    r.onload = () => cb(String(r.result));
+    r.readAsText(f, 'utf-8');
+  };
+  inp.click();
+}
+const H = {
+  name: ['الاسم', 'name', 'الطالب'], code: ['الكود', 'code'],
+  phone: ['الموبايل', 'الهاتف', 'phone'], parent_name: ['ولي الأمر', 'parent_name'],
+  parent_phone: ['موبايل ولي الأمر', 'هاتف ولي الأمر', 'parent_phone'],
+  year: ['الصف', 'year', 'السنة'], group: ['المجموعة', 'group', 'groups'], notes: ['ملاحظات', 'notes']
+};
+function colIndex(header) {
+  const norm = header.map(h => String(h || '').trim().toLowerCase());
+  const out = {};
+  Object.keys(H).forEach(k => {
+    out[k] = norm.findIndex(h => H[k].some(a => a.toLowerCase() === h));
+  });
+  return out;
+}
+
 /* ============================================================
    Dashboard
    ============================================================ */
@@ -447,17 +506,22 @@ async function viewStudents() {
     <div style="position:relative;flex:1;min-width:200px"><input class="input" id="sSearch" placeholder="ابحث بالاسم أو الكود أو رقم ولي الأمر" style="padding-right:38px"><span style="position:absolute;right:12px;top:10px;color:#94a3b8">${ic('search')}</span></div>
     <select class="input" id="gFilter" style="max-width:220px"><option value="">كل المجموعات</option>${refs.groups.map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select>
     ${isAdmin() ? `<button class="btn btn-primary" id="addSt">${ic('plus')} طالب جديد</button>` : ''}
+    ${isAdmin() ? `<button class="btn" id="impSt">${ic('down')} استيراد Excel</button>` : ''}
+    <button class="btn" id="expSt">${ic('down')} تصدير Excel</button>
     <button class="btn" id="cardsBtn">${ic('print')} كروت QR</button>
   </div>
   <div class="card"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>الطالب</th><th>الكود</th><th>الصف</th><th>المجموعات</th><th>ولي الأمر</th><th></th></tr></thead><tbody id="stBody"></tbody></table></div></div>`;
 
-  function rows() {
-    const list = refs.students.filter(s => {
+  function filtered() {
+    return refs.students.filter(s => {
       if (gFilter && !groupsOfStudent(s.id).some(g => g.id === gFilter)) return false;
       if (!q) return true;
       const t = (s.name + ' ' + s.code + ' ' + (s.parent_phone || '') + ' ' + (s.phone || '')).toLowerCase();
       return t.includes(q.toLowerCase());
     });
+  }
+  function rows() {
+    const list = filtered();
     $('#stBody').innerHTML = list.length ? list.map(s => {
       const gs = groupsOfStudent(s.id);
       return `<tr>
@@ -468,6 +532,7 @@ async function viewStudents() {
         <td class="small">${esc(s.parent_name || '')}<div class="t-sub" dir="ltr">${esc(s.parent_phone || '')}</div></td>
         <td style="white-space:nowrap">
           <button class="btn btn-sm" data-card="${s.id}">${ic('qr')}</button>
+          ${isAdmin() ? `<button class="btn btn-sm" data-invite="${s.id}" title="كود بوابة الطالب">${ic('users')}</button>` : ''}
           ${isAdmin() ? `<button class="btn btn-sm" data-edit="${s.id}">${ic('edit')}</button>` : ''}
         </td></tr>`;
     }).join('') : '<tr><td colspan="6" class="empty">مفيش طلاب مطابقين</td></tr>';
@@ -476,9 +541,82 @@ async function viewStudents() {
   $('#gFilter').onchange = e => { gFilter = e.target.value; rows(); };
   $('#addSt') && ($('#addSt').onclick = () => studentForm());
   $('#cardsBtn').onclick = () => printCards();
+  $('#expSt').onclick = () => {
+    const list = filtered();
+    csvDownload('students-' + todayISO() + '.csv',
+      ['الاسم', 'الكود', 'الموبايل', 'ولي الأمر', 'موبايل ولي الأمر', 'الصف', 'المجموعات', 'ملاحظات'],
+      list.map(s => [s.name, s.code, s.phone || '', s.parent_name || '', s.parent_phone || '', yName(s.year_id), groupsOfStudent(s.id).map(g => g.name).join(' | '), s.notes || '']));
+    toast('تم تصدير ' + list.length + ' طالب', 'ok');
+  };
+  $('#impSt') && ($('#impSt').onclick = () => pickCsv(text => importStudents(text)));
+  function importStudents(text) {
+    let rows;
+    try { rows = parseCsv(text); } catch (e) { return toast('الملف مش مقروء', 'bad'); }
+    if (rows.length < 2) return toast('الملف فاضي', 'bad');
+    const ix = colIndex(rows[0]);
+    if (ix.name < 0) return toast('لازم عمود "الاسم" في أول صف', 'bad');
+    const data = rows.slice(1).map(r => {
+      const get = k => (ix[k] >= 0 ? String(r[ix[k]] || '').trim() : '');
+      const yname = get('year');
+      const y = yname ? refs.years.find(x => String(x.name).trim() === yname) : null;
+      return {
+        name: get('name'), code: get('code') || ('S' + Math.floor(100000 + Math.random() * 899999)),
+        phone: get('phone'), parent_name: get('parent_name'), parent_phone: get('parent_phone'),
+        year_id: y ? y.id : null, notes: get('notes'), group: get('group'), tenant_id: S.tenant.id, active: true
+      };
+    }).filter(x => x.name);
+    if (!data.length) return toast('مفيش صفوف فيها اسم', 'bad');
+    const m = modal(`
+      <div class="modal-head"><h3>استيراد ${data.length} طالب</h3><button class="x" data-close>×</button></div>
+      <div class="modal-body">
+        <p class="muted small" style="margin:0 0 10px">هيتضافوا للسنتر. لو فيه عمود "المجموعة" هيتسجلوا فيها أوتوماتيك.</p>
+        <div class="tbl-wrap" style="max-height:220px;overflow:auto"><table class="tbl"><thead><tr><th>الاسم</th><th>الكود</th><th>الصف</th><th>المجموعة</th></tr></thead><tbody>
+        ${data.slice(0, 40).map(x => `<tr><td>${esc(x.name)}</td><td class="small">${esc(x.code)}</td><td class="small">${esc(x.year_id ? yName(x.year_id) : '—')}</td><td class="small">${esc(x.group || '—')}</td></tr>`).join('')}
+        </tbody></table></div>
+        ${data.length > 40 ? '<p class="small muted mt-s">… و' + (data.length - 40) + ' كمان</p>' : ''}
+      </div>
+      <div class="modal-foot"><button class="btn btn-primary" id="impGo">استورد</button><button class="btn" data-close>إلغاء</button></div>`);
+    m.querySelector('#impGo').onclick = async () => {
+      const btn = m.querySelector('#impGo'); btn.disabled = true; btn.textContent = '...';
+      try {
+        const payload = data.map(({ group, ...rest }) => rest);
+        const added = await must(db.from('students').insert(payload).select('id,name,code'));
+        const byCode = {}; added.forEach(a => { byCode[a.code] = a.id; });
+        const enr = [];
+        data.forEach(x => {
+          if (!x.group) return;
+          const g = refs.groups.find(g0 => String(g0.name).trim() === x.group);
+          const sid = byCode[x.code];
+          if (g && sid) enr.push({ tenant_id: S.tenant.id, group_id: g.id, student_id: sid, active: true });
+        });
+        if (enr.length) { try { await must(db.from('enrollments').insert(enr)); } catch (e) { console.warn(e); } }
+        await log('استيراد طلاب', added.length + ' طالب من ملف Excel');
+        closeModal(); await loadRefs(true); rows();
+        toast('تم استيراد ' + added.length + ' طالب', 'ok');
+      } catch (e) {
+        toast(e.message || 'حصل خطأ في الاستيراد', 'bad');
+        btn.disabled = false; btn.textContent = 'استورد';
+      }
+    };
+  }
+  async function inviteCode(sid) {
+    try {
+      const code = await must(db.rpc('student_invite', { p_student: sid, p_role: 'parent' }));
+      const st = byId(refs.students, sid);
+      const m = modal(`
+        <div class="modal-head"><h3>كود بوابة ${esc(st ? st.name : '')}</h3><button class="x" data-close>×</button></div>
+        <div class="modal-body">
+          <p class="muted small" style="margin:0 0 10px">ابعت الكود ده لولي الأمر. يسجل حساب على نفس اللينك، وبعدها يكتب الكود، وهيشوف حضور ومدفوعات ودرجات ابنه بس.</p>
+          <div class="card card-pad center" style="font-size:26px;font-weight:800;letter-spacing:2px" dir="ltr">${esc(code)}</div>
+        </div>
+        <div class="modal-foot"><button class="btn btn-primary" id="cpCode">انسخ</button><button class="btn" data-close>تم</button></div>`);
+      m.querySelector('#cpCode').onclick = () => { try { navigator.clipboard.writeText(code); toast('اتنسخ', 'ok'); } catch (e) { toast(code, 'ok'); } };
+    } catch (e) { toast(e.message || 'حصل خطأ', 'bad'); }
+  }
   $('#stBody').onclick = e => {
-    const card = e.target.closest('[data-card]'), edit = e.target.closest('[data-edit]');
+    const card = e.target.closest('[data-card]'), edit = e.target.closest('[data-edit]'), inv = e.target.closest('[data-invite]');
     if (card) { const s = byId(refs.students, card.dataset.card); printCards([s]); }
+    if (inv) inviteCode(inv.dataset.invite);
     if (edit) studentForm(byId(refs.students, edit.dataset.edit));
   };
   rows();
@@ -641,6 +779,7 @@ async function viewAttendance() {
       <label class="f flex-1" style="margin:0"><span>المجموعة</span><select class="input" id="attGroup">${refs.groups.map(g => `<option value="${g.id}" ${g.id === ATT.group ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></label>
       <label class="f" style="margin:0;width:170px"><span>التاريخ</span><input class="input" type="date" id="attDate" value="${ATT.date}"></label>
       <button class="btn" id="allPresent">${ic('check')} الكل حاضر</button>
+      <button class="btn" id="expAtt">${ic('down')} تصدير</button>
       <button class="btn btn-primary" id="saveAtt">حفظ الحضور</button>
     </div>
   </div>
@@ -649,6 +788,16 @@ async function viewAttendance() {
   $('#attGroup').onchange = e => { ATT.group = e.target.value; loadAtt(); };
   $('#attDate').onchange = e => { ATT.date = e.target.value; loadAtt(); };
   $('#allPresent').onclick = () => { $$('#attList .att-row').forEach(r => setMark(r.dataset.sid, 'present')); };
+  $('#expAtt').onclick = () => {
+    const g = byId(refs.groups, ATT.group);
+    const studs = studentsOfGroup(ATT.group);
+    if (!studs.length) return toast('مفيش طلاب في المجموعة', 'bad');
+    const L = { present: 'حاضر', late: 'متأخر', absent: 'غايب' };
+    csvDownload('attendance-' + (g ? g.name : 'group') + '-' + ATT.date + '.csv',
+      ['الطالب', 'الكود', 'المجموعة', 'التاريخ', 'الحالة'],
+      studs.map(s => [s.name, s.code, g ? g.name : '', ATT.date, L[ATT.marks[s.id]] || 'لم يسجل']));
+    toast('تم التصدير', 'ok');
+  };
   $('#saveAtt').onclick = saveAtt;
   await loadAtt();
 
@@ -794,6 +943,7 @@ async function viewPayments() {
     <input class="input" id="pSearch" placeholder="ابحث باسم الطالب" style="max-width:220px">
     <div class="spacer"></div>
     ${can('payments') ? `<button class="btn btn-primary" id="addPay">${ic('plus')} دفعة جديدة</button>` : ''}
+    <button class="btn" id="expPay">${ic('down')} تصدير Excel</button>
   </div>
   <div class="card"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>الطالب</th><th>الشهر</th><th>المطلوب</th><th>خصم</th><th>مدفوع</th><th>المتبقي</th><th>الحالة</th><th></th></tr></thead><tbody id="payBody"></tbody></table></div></div>
   <div class="grid g3 mt" id="payTotals"></div>`;
@@ -801,6 +951,18 @@ async function viewPayments() {
   $('#pStatus').onchange = e => { statusF = e.target.value; load(); };
   $('#pSearch').oninput = e => { q = e.target.value; load(); };
   $('#addPay').onclick = () => payForm();
+  $('#expPay').onclick = () => {
+    if (!payRows.length) return toast('مفيش دفعات في الشهر ده', 'bad');
+    csvDownload('payments-' + period + '.csv',
+      ['الطالب', 'الكود', 'المجموعة', 'الشهر', 'المطلوب', 'خصم', 'مدفوع', 'المتبقي', 'الحالة', 'طريقة الدفع', 'الإيصال', 'تاريخ الدفع'],
+      payRows.map(p => {
+        const st = payStatus(p);
+        const rem = Math.max(0, Number(p.amount || 0) - Number(p.discount || 0) - Number(p.paid || 0));
+        const s0 = byId(S.refs.students, p.student_id);
+        return [s0 ? s0.name : '', s0 ? s0.code : '', gName(p.group_id), periodLabel(p.period), p.amount, p.discount, p.paid, rem, st.t, p.method === 'cash' ? 'كاش' : (p.method || ''), p.receipt_no || '', p.created_at ? String(p.created_at).slice(0, 10) : ''];
+      }));
+    toast('تم تصدير ' + payRows.length + ' دفعة', 'ok');
+  };
   $('#payBody').onclick = e => {
     const b = e.target.closest('button[data-act]');
     if (!b) return;
@@ -1061,31 +1223,45 @@ async function viewSalaries() {
   $('#view').innerHTML = `
   <div class="flex mb"><input class="input" type="month" id="salPeriod" value="${period}" style="max-width:180px"><div class="spacer"></div>
   ${isAdmin() ? `<button class="btn" id="genSal">${ic('plus')} تجهيز مرتبات الشهر</button>` : ''}</div>
-  <div class="card"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>المدرس</th><th>النوع</th><th>الأساسي</th><th>مكافأة</th><th>خصم</th><th>المدفوع</th><th>الحالة</th><th></th></tr></thead><tbody id="salBody"></tbody></table></div></div>`;
+  <div class="card"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>المدرس</th><th>النوع</th><th>الحصص</th><th>الأساسي</th><th>مكافأة</th><th>خصم</th><th>المدفوع</th><th>الحالة</th><th></th></tr></thead><tbody id="salBody"></tbody></table></div></div>`;
   $('#salPeriod').onchange = e => { period = e.target.value; load(); };
   $('#genSal').onclick = gen;
+  let sc = { cnt: {} };
+  const baseFor = m => m.salary_type === 'per_session'
+    ? (sc.cnt[m.id] || 0) * Number(m.salary_amount || 0)
+    : Number(m.salary_amount || 0);
+  async function countSessions() {
+    const from = period + '-01', to = period + '-31';
+    const sess = await must(db.from('sessions').select('id,group_id,session_date').gte('session_date', from).lte('session_date', to));
+    const cnt = {};
+    sess.forEach(x => { const g = byId(refs.groups, x.group_id); if (g && g.teacher_id) cnt[g.teacher_id] = (cnt[g.teacher_id] || 0) + 1; });
+    return { cnt, total: sess.length };
+  }
   async function load() {
     const rows = await must(db.from('salaries').select('*').eq('period', period));
+    sc = await countSessions();
     const staff = refs.members.filter(m => m.role === 'teacher' || m.role === 'assistant' || m.role === 'admin');
     $('#salBody').innerHTML = staff.length ? staff.map(m => {
       const r = rows.find(x => x.member_id === m.id);
-      const base = r ? Number(r.base) : Number(m.salary_amount || 0);
+      const base = r ? Number(r.base) : baseFor(m);
       const bonus = r ? Number(r.bonus) : 0, ded = r ? Number(r.deduction) : 0, paid = r ? Number(r.paid_amount) : 0;
       const net = base + bonus - ded;
       return `<tr>
         <td><div class="t-name">${esc(m.name)}</div><div class="t-sub">${roleLabel(m.role)}</div></td>
         <td class="small">${m.salary_type === 'per_session' ? 'بالحصة' : 'شهري'}</td>
+        <td class="small">${m.salary_type === 'per_session' ? (sc.cnt[m.id] || 0) + ' حصة' : '—'}</td>
         <td>${money(base)}</td><td>${money(bonus)}</td><td>${money(ded)}</td><td><b>${money(paid)}</b></td>
         <td>${r ? (Number(r.paid_amount) >= net && net > 0 ? '<span class="badge ok">اتصرف</span>' : '<span class="badge warn">مستحق</span>') : '<span class="badge">لسه</span>'}</td>
         <td>${isAdmin() ? `<button class="btn btn-sm" data-edit="${m.id}">تعديل</button>` : ''}</td></tr>`;
-    }).join('') : '<tr><td colspan="8" class="empty">مفيش فريق لسه</td></tr>';
+    }).join('') : '<tr><td colspan="9" class="empty">مفيش فريق لسه</td></tr>';
     $$('#salBody [data-edit]').forEach(b => b.onclick = () => edit(b.dataset.edit));
   }
   async function gen() {
-    const staff = refs.members.filter(m => (m.role === 'teacher' || m.role === 'assistant' || m.role === 'admin') && Number(m.salary_amount || 0) > 0);
+    sc = await countSessions();
+    const staff = refs.members.filter(m => (m.role === 'teacher' || m.role === 'assistant' || m.role === 'admin') && baseFor(m) > 0);
     if (!staff.length) return toast('مفيش مرتبات محددة في صفحة الفريق', 'bad');
     try {
-      await must(db.from('salaries').upsert(staff.map(m => ({ tenant_id: S.tenant.id, member_id: m.id, period, base: Number(m.salary_amount || 0), bonus: 0, deduction: 0, paid_amount: 0, status: 'pending' })), { onConflict: 'member_id,period' }));
+      await must(db.from('salaries').upsert(staff.map(m => ({ tenant_id: S.tenant.id, member_id: m.id, period, base: baseFor(m), bonus: 0, deduction: 0, paid_amount: 0, status: 'pending' })), { onConflict: 'member_id,period' }));
       await load(); toast('تم تجهيز المرتبات', 'ok');
     } catch (e) { toast(e.message, 'bad'); }
   }
@@ -1094,7 +1270,7 @@ async function viewSalaries() {
     const m = modal(`
       <div class="modal-head"><h3>مرتب ${esc(m0.name)} — ${periodLabel(period)}</h3><button class="x" data-close>×</button></div>
       <div class="modal-body">
-        <div class="row"><label class="f flex-1"><span>الأساسي</span><input class="input" type="number" id="sBase" value="${Number(m0.salary_amount || 0)}"></label>
+        <div class="row"><label class="f flex-1"><span>الأساسي</span><input class="input" type="number" id="sBase" value="${baseFor(m0)}"></label>
         <label class="f flex-1"><span>مكافأة</span><input class="input" type="number" id="sBonus" value="0"></label></div>
         <div class="row"><label class="f flex-1"><span>خصم</span><input class="input" type="number" id="sDed" value="0"></label>
         <label class="f flex-1"><span>المدفوع</span><input class="input" type="number" id="sPaid" value="0"></label></div>
@@ -1465,6 +1641,144 @@ async function viewTenants() {
 /* ============================================================
    boot
    ============================================================ */
+/* ============================================================
+   Student / parent portal
+   ============================================================ */
+const PT = { tab: 'overview', stu: null, enr: [], groups: [], sessions: [], att: [], pays: [], scores: [], exams: [], loaded: false };
+
+async function renderPortal() {
+  $('#app').innerHTML = `
+  <div class="portal">
+    <div class="p-head">
+      <div class="brand"><div class="brand-mark">Z</div><div><div class="brand-name">${esc(S.tenant?.name || 'Zyntra')}</div><div class="brand-sub">بوابة ${S.role === 'parent' ? 'ولي الأمر' : 'الطالب'}</div></div></div>
+      <div class="spacer"></div>
+      <button class="btn btn-sm" id="pOut">${ic('logout')} خروج</button>
+    </div>
+    <div class="p-tabs" id="pTabs">
+      <button data-t="overview" class="on">نظرة عامة</button>
+      <button data-t="att">الحضور</button>
+      <button data-t="pay">المدفوعات</button>
+      <button data-t="scores">الدرجات</button>
+    </div>
+    <div id="pBody"><div class="empty">جار التحميل…</div></div>
+  </div>`;
+  $('#pOut').onclick = async () => { await sb.auth.signOut(); location.reload(); };
+  $$('#pTabs button').forEach(b => b.onclick = () => {
+    PT.tab = b.dataset.t;
+    $$('#pTabs button').forEach(x => x.classList.toggle('on', x === b));
+    drawPortal();
+  });
+  try { await loadPortal(); } catch (e) {
+    $('#pBody').innerHTML = '<div class="card card-pad"><b>حصل خطأ في تحميل البيانات</b><div class="muted small mt-s">' + esc(e.message || String(e)) + '</div></div>';
+    return;
+  }
+  drawPortal();
+}
+
+async function loadPortal() {
+  const mine = await must(db.from('students').select('*').limit(1));
+  PT.stu = mine[0] || null;
+  if (!PT.stu) return;
+  const sid = PT.stu.id;
+  const [enr, att, pays, scores] = await Promise.all([
+    must(db.from('enrollments').select('*').eq('student_id', sid)),
+    must(db.from('attendance').select('*').eq('student_id', sid)),
+    must(db.from('payments').select('*').eq('student_id', sid).order('created_at', { ascending: false })),
+    must(db.from('exam_scores').select('*').eq('student_id', sid))
+  ]);
+  PT.enr = enr; PT.att = att; PT.pays = pays; PT.scores = scores;
+  const gids = enr.map(e => e.group_id);
+  PT.groups = gids.length ? await must(db.from('groups').select('*').in('id', gids)) : [];
+  PT.sessions = gids.length ? await must(db.from('sessions').select('*').in('group_id', gids).order('session_date', { ascending: false }).limit(80)) : [];
+  const eids = Array.from(new Set(scores.map(x => x.exam_id)));
+  PT.exams = eids.length ? await must(db.from('exams').select('*').in('id', eids)) : [];
+  PT.loaded = true;
+}
+
+function drawPortal() {
+  const body = $('#pBody');
+  if (!PT.stu) {
+    body.innerHTML = '<div class="card card-pad center"><b>حسابك مش مربوط بطالب</b><div class="muted small mt-s">اطلب من إدارة السنتر كود بوابة جديد واكتبه من صفحة الدخول.</div></div>';
+    return;
+  }
+  const st = PT.stu;
+  const attMap = {}; PT.att.forEach(a => { attMap[a.session_id] = a.status; });
+  const present = PT.att.filter(a => a.status === 'present').length;
+  const late = PT.att.filter(a => a.status === 'late').length;
+  const absent = PT.att.filter(a => a.status === 'absent').length;
+  const marked = present + late + absent;
+  const pct = marked ? Math.round(((present + late) / marked) * 100) : null;
+  const due = PT.pays.reduce((t, p) => t + Math.max(0, Number(p.amount || 0) - Number(p.discount || 0) - Number(p.paid || 0)), 0);
+
+  if (PT.tab === 'overview') {
+    body.innerHTML = `
+    <div class="card card-pad mb">
+      <div class="p-who"><div class="p-av">${esc((st.name || '؟').slice(0, 1))}</div>
+        <div><b style="font-size:17px">${esc(st.name)}</b><div class="t-sub" dir="ltr">${esc(st.code)}</div></div></div>
+      <div class="grid g2 mt">
+        <div class="p-stat"><span>الحضور</span><b>${pct === null ? '—' : pct + '%'}</b><small>${present + late} من ${marked} حصة</small></div>
+        <div class="p-stat"><span>المستحق</span><b>${money(due)} ${esc(currency())}</b><small>${PT.pays.filter(p => Number(p.paid || 0) < Number(p.amount || 0) - Number(p.discount || 0)).length} دفعة مفتوحة</small></div>
+      </div>
+    </div>
+    <div class="card card-pad mb">
+      <div class="flex"><b>مجموعاتي</b><span class="spacer"></span><span class="muted small">${PT.groups.length}</span></div>
+      <div class="mt-s">${PT.groups.length ? PT.groups.map(g => `<div class="p-line"><b>${esc(g.name)}</b><span class="t-sub">${esc(g.time_from || '')}${g.time_to ? ' - ' + esc(g.time_to) : ''}</span></div>`).join('') : '<div class="muted small">لسه مش مسجل في مجموعة</div>'}</div>
+    </div>
+    <div class="card card-pad">
+      <div class="flex"><b>آخر الدرجات</b><span class="spacer"></span><a class="btn btn-sm" href="#" id="goScores">الكل</a></div>
+      <div class="mt-s">${PT.scores.length ? PT.scores.slice(0, 3).map(sc0 => {
+        const ex = PT.exams.find(e => e.id === sc0.exam_id) || {};
+        return `<div class="p-line"><b>${esc(ex.title || 'امتحان')}</b><span class="badge blue">${money(sc0.score)} / ${money(ex.max_score)}</span></div>`;
+      }).join('') : '<div class="muted small">لسه مفيش درجات</div>'}</div>
+    </div>`;
+    const gs = $('#goScores'); if (gs) gs.onclick = e => { e.preventDefault(); PT.tab = 'scores'; $$('#pTabs button').forEach(x => x.classList.toggle('on', x.dataset.t === 'scores')); drawPortal(); };
+    return;
+  }
+
+  if (PT.tab === 'att') {
+    const rows = PT.sessions.map(s => {
+      const stat = attMap[s.id];
+      const g = PT.groups.find(x => x.id === s.group_id) || {};
+      return `<tr><td>${fmtDate(s.session_date)}</td><td class="small">${esc(g.name || '')}</td>
+        <td>${stat ? `<span class="badge ${stat === 'present' ? 'ok' : (stat === 'late' ? 'warn' : 'bad')}">${stat === 'present' ? 'حاضر' : (stat === 'late' ? 'متأخر' : 'غايب')}</span>` : '<span class="muted small">—</span>'}</td></tr>`;
+    }).join('');
+    body.innerHTML = `
+    <div class="grid g3 mb">
+      <div class="p-stat"><span>حاضر</span><b>${present}</b></div>
+      <div class="p-stat"><span>متأخر</span><b>${late}</b></div>
+      <div class="p-stat"><span>غايب</span><b>${absent}</b></div>
+    </div>
+    <div class="card"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>الحصة</th><th>المجموعة</th><th>الحالة</th></tr></thead>
+    <tbody>${rows || '<tr><td colspan="3" class="empty">لسه مفيش حصص</td></tr>'}</tbody></table></div></div>`;
+    return;
+  }
+
+  if (PT.tab === 'pay') {
+    body.innerHTML = `
+    <div class="card"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>الشهر</th><th>المطلوب</th><th>مدفوع</th><th>المتبقي</th><th>الحالة</th></tr></thead><tbody>
+    ${PT.pays.length ? PT.pays.map(p => {
+      const rem = Math.max(0, Number(p.amount || 0) - Number(p.discount || 0) - Number(p.paid || 0));
+      const s0 = payStatus(p);
+      return `<tr><td class="small">${esc(periodLabel(p.period))}</td><td>${money(p.amount)}</td><td>${money(p.paid)}</td><td><b>${money(rem)}</b></td><td><span class="badge ${s0.c}">${s0.t}</span></td></tr>`;
+    }).join('') : '<tr><td colspan="5" class="empty">لسه مفيش مدفوعات</td></tr>'}
+    </tbody></table></div></div>`;
+    return;
+  }
+
+  if (PT.tab === 'scores') {
+    const rows = PT.scores.map(sc0 => {
+      const ex = PT.exams.find(e => e.id === sc0.exam_id) || {};
+      const pctS = ex.max_score ? Math.round((Number(sc0.score || 0) / Number(ex.max_score)) * 100) : null;
+      return `<tr><td><div class="t-name">${esc(ex.title || 'امتحان')}</div><div class="t-sub">${ex.exam_date ? fmtDate(ex.exam_date) : ''}</div></td>
+        <td><b>${money(sc0.score)}</b></td><td class="small">${money(ex.max_score)}</td>
+        <td>${pctS === null ? '—' : `<span class="badge ${pctS >= 50 ? 'ok' : 'bad'}">${pctS}%</span>`}</td></tr>`;
+    }).join('');
+    body.innerHTML = `<div class="card"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>الامتحان</th><th>الدرجة</th><th>من</th><th>النسبة</th></tr></thead><tbody>
+      ${rows || '<tr><td colspan="4" class="empty">لسه مفيش درجات</td></tr>'}</tbody></table></div></div>`;
+    return;
+  }
+}
+
 window.addEventListener('hashchange', () => { stopScan(); route(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopScan(); });
 start();

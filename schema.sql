@@ -461,3 +461,80 @@ grant execute on function zyntra.bootstrap(text,text,text,text) to authenticated
 drop function if exists zyntra.bootstrap(text,text,text);
 
 select value as setup_code from zyntra.platform_config where key = 'setup_code';
+
+-- ============ student / parent portal ============
+-- student / parent portal
+alter table zyntra.students add column if not exists user_id uuid references auth.users(id) on delete set null;
+create unique index if not exists students_user_uniq on zyntra.students(user_id) where user_id is not null;
+alter table zyntra.invites add column if not exists student_id uuid references zyntra.students(id) on delete cascade;
+
+create or replace function zyntra.my_student() returns uuid
+language sql stable security definer set search_path = public, auth as $$
+  select id from zyntra.students where user_id = auth.uid() limit 1;
+$$;
+
+-- staff-only read for the shared tables (students/parents no longer see the whole center)
+create or replace function zyntra.can_read(t uuid) returns boolean
+language sql stable as $$
+  select zyntra.is_super() or (t is not null and t = zyntra.my_tenant() and zyntra.my_role() in ('admin','assistant','teacher'));
+$$;
+
+drop policy if exists z_stu_self on zyntra.students;
+drop policy if exists z_stu_att on zyntra.attendance;
+drop policy if exists z_stu_pay on zyntra.payments;
+drop policy if exists z_stu_scores on zyntra.exam_scores;
+drop policy if exists z_stu_enr on zyntra.enrollments;
+drop policy if exists z_stu_grp on zyntra.groups;
+drop policy if exists z_stu_sess on zyntra.sessions;
+drop policy if exists z_stu_exam on zyntra.exams;
+drop policy if exists z_stu_set on zyntra.settings;
+
+create policy z_stu_self on zyntra.students for select using (user_id = auth.uid());
+create policy z_stu_att on zyntra.attendance for select using (student_id = zyntra.my_student());
+create policy z_stu_pay on zyntra.payments for select using (student_id = zyntra.my_student());
+create policy z_stu_scores on zyntra.exam_scores for select using (student_id = zyntra.my_student());
+create policy z_stu_enr on zyntra.enrollments for select using (student_id = zyntra.my_student());
+create policy z_stu_grp on zyntra.groups for select using (id in (select group_id from zyntra.enrollments where student_id = zyntra.my_student()));
+create policy z_stu_sess on zyntra.sessions for select using (group_id in (select group_id from zyntra.enrollments where student_id = zyntra.my_student()));
+create policy z_stu_exam on zyntra.exams for select using (group_id in (select group_id from zyntra.enrollments where student_id = zyntra.my_student()));
+create policy z_stu_set on zyntra.settings for select using (tenant_id = zyntra.my_tenant());
+
+-- join: student invite binds the account to the student record
+create or replace function zyntra.join_with_code(p_code text, p_name text, p_phone text)
+returns json language plpgsql security definer set search_path = public, auth as $$
+declare v_inv zyntra.invites; v_tname text;
+begin
+  if auth.uid() is null then raise exception 'not_signed_in'; end if;
+  if exists(select 1 from zyntra.members where user_id = auth.uid()) then raise exception 'already_member'; end if;
+  select * into v_inv from zyntra.invites where upper(code) = upper(trim(p_code)) and active limit 1;
+  if v_inv.id is null then raise exception 'bad_code'; end if;
+  insert into zyntra.members(tenant_id, user_id, name, phone, role, email)
+    values (v_inv.tenant_id, auth.uid(), coalesce(nullif(trim(p_name),''),'عضو'), p_phone, v_inv.role, auth.jwt()->>'email');
+  if v_inv.student_id is not null then
+    update zyntra.students set user_id = auth.uid() where id = v_inv.student_id and user_id is null;
+  end if;
+  select name into v_tname from zyntra.tenants where id = v_inv.tenant_id;
+  insert into zyntra.activity(tenant_id, actor_id, actor_name, action, detail)
+    values (v_inv.tenant_id, auth.uid(), p_name, 'انضمام', 'عضو جديد بالكود');
+  return json_build_object('tenant', v_tname, 'role', v_inv.role);
+end $$;
+
+create or replace function zyntra.student_invite(p_student uuid, p_role text default 'student')
+returns text language plpgsql security definer set search_path = public, auth as $$
+declare v_tid uuid; v_code text;
+begin
+  v_tid := zyntra.my_tenant();
+  if v_tid is null or zyntra.my_role() <> 'admin' then raise exception 'not_allowed'; end if;
+  if not exists(select 1 from zyntra.students where id = p_student and tenant_id = v_tid) then raise exception 'not_allowed'; end if;
+  v_code := upper(substr(replace(gen_random_uuid()::text,'-',''),1,8));
+  insert into zyntra.invites(tenant_id, code, role, student_id)
+    values (v_tid, v_code, case when p_role = 'parent' then 'parent' else 'student' end, p_student);
+  return v_code;
+end $$;
+
+grant execute on function zyntra.my_student() to authenticated;
+grant execute on function zyntra.student_invite(uuid,text) to authenticated;
+revoke execute on function zyntra.student_invite(uuid,text) from anon;
+
+select (select count(*) from pg_policies where schemaname='zyntra') as policies,
+       (select count(*) from pg_policies where schemaname='zyntra' and policyname like 'z\_stu\_%') as student_policies;

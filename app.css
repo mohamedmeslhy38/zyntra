@@ -198,3 +198,19 @@ table.tbl tr:hover td{background:#fafcff}
   #print-root{display:block!important}
   .modal-bg,.toast-root{display:none!important}
 }
+
+/* ---------- student / parent portal ---------- */
+.portal{max-width:920px;margin:0 auto;padding:14px 14px 40px}
+.p-head{display:flex;align-items:center;gap:12px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:12px 14px;box-shadow:0 6px 18px rgba(15,40,90,.05)}
+.p-head .brand{display:flex;align-items:center;gap:10px}
+.p-tabs{display:flex;gap:6px;margin:12px 0;background:#fff;border:1px solid var(--line);border-radius:14px;padding:6px;overflow:auto}
+.p-tabs button{flex:1;min-width:88px;border:0;background:transparent;color:var(--muted);font:inherit;font-weight:700;font-size:13px;padding:9px 8px;border-radius:10px;cursor:pointer}
+.p-tabs button.on{background:var(--blue-50);color:var(--blue-700)}
+.p-who{display:flex;align-items:center;gap:12px}
+.p-av{width:48px;height:48px;border-radius:14px;background:linear-gradient(140deg,var(--blue),#3b82f6);color:#fff;display:grid;place-items:center;font-weight:800;font-size:20px}
+.p-stat{background:#f7faff;border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:2px}
+.p-stat span{font-size:11.5px;color:var(--muted);font-weight:700}
+.p-stat b{font-size:19px}
+.p-stat small{font-size:11px;color:var(--muted)}
+.p-line{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid #f1f5fb}
+.p-line:last-child{border-bottom:0}
