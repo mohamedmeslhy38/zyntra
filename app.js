@@ -2136,6 +2136,7 @@ function drawLeads() {
 }
 
 
+async function viewConsole() {
   if (!S.isSuper) { $('#view').innerHTML = '<div class="empty">الصفحة دي لصاحب النظام بس</div>'; return; }
   $('#view').innerHTML = '<div class="empty">جار التحميل…</div>';
   try { await loadConsole(); } catch (e) { $('#view').innerHTML = '<div class="card card-pad"><b>حصل خطأ</b><div class="muted small mt-s">' + esc(e.message || String(e)) + '</div></div>'; return; }
