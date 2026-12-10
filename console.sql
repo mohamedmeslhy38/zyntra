@@ -150,7 +150,7 @@ begin
                       from zyntra.payments p where p.tenant_id = p_id)
     ),
     'members', (select coalesce(json_agg(m order by m.created_at), '[]'::json) from (
-        select mm.id, mm.name, mm.role, mm.email, mm.phone, u.last_sign_in_at
+        select mm.id, mm.name, mm.role, mm.email, mm.phone, mm.created_at, u.last_sign_in_at
         from zyntra.members mm left join auth.users u on u.id = mm.user_id
         where mm.tenant_id = p_id
       ) m),
