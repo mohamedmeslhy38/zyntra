@@ -1582,7 +1582,9 @@ async function viewTenants() {
     return '<span class="badge ok">نشط</span>';
   };
   $('#view').innerHTML = `
-  <div class="flex mb"><div class="spacer"></div><button class="btn btn-primary" id="addTen">${ic('plus')} سنتر جديد</button></div>
+  <div class="flex mb" style="flex-wrap:wrap">
+    <button class="btn" id="backupBtn">${ic('down')} نسخة احتياطية</button>
+    <div class="spacer"></div><button class="btn btn-primary" id="addTen">${ic('plus')} سنتر جديد</button></div>
   <div class="grid g4 mb" id="tenStats"></div>
   <div class="card"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>السنتر</th><th>الباقة</th><th>الحالة</th><th>ينتهي</th><th>طلاب</th><th>المبلغ</th><th></th></tr></thead><tbody id="tenBody"></tbody></table></div></div>`;
   const active = tenants.filter(t => t.status !== 'suspended').length;
@@ -1598,6 +1600,20 @@ async function viewTenants() {
     <td>${counts[t.id] || 0}</td><td>${money(t.amount)}</td>
     <td><button class="btn btn-sm" data-ten="${t.id}">إدارة</button></td></tr>`).join('') : '<tr><td colspan="7" class="empty">مفيش سناتر</td></tr>';
   $('#addTen').onclick = () => tenForm();
+  $('#backupBtn').onclick = async () => {
+    const b = $('#backupBtn'); b.disabled = true; b.textContent = '...';
+    try {
+      const dump = await must(db.rpc('export_dump'));
+      const blob = new Blob([JSON.stringify(dump, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'zyntra-backup-' + todayISO() + '.json';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      toast('تم تنزيل النسخة الاحتياطية', 'ok');
+    } catch (e) { toast(e.message || 'حصل خطأ', 'bad'); }
+    b.disabled = false; b.innerHTML = ic('down') + ' نسخة احتياطية';
+  };
   $('#tenBody').onclick = e => { const b = e.target.closest('[data-ten]'); if (b) tenForm(tenants.find(t => t.id === b.dataset.ten)); };
   function tenForm(t) {
     const isNew = !t;
