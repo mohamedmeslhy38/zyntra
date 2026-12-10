@@ -1,5 +1,5 @@
 /* Zyntra service worker — network-first so a new deploy always lands, cache as offline fallback */
-const VERSION = 'zyntra-v1';
+const VERSION = 'zyntra-v2';
 const SHELL = ['./', './index.html', './app.css', './app.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -29,7 +29,7 @@ self.addEventListener('fetch', e => {
   if (url.origin !== self.location.origin) return;   // Supabase / CDN go straight to the network
   if (req.mode === 'navigate') {
     e.respondWith(
-      fetch(req).then(r => {
+      fetch(req, { cache: 'no-cache' }).then(r => {
         const copy = r.clone();
         caches.open(VERSION).then(c => c.put('./index.html', copy)).catch(() => {});
         return r;
@@ -38,7 +38,7 @@ self.addEventListener('fetch', e => {
     return;
   }
   e.respondWith(
-    fetch(req).then(r => {
+    fetch(req, { cache: 'no-cache' }).then(r => {
       const copy = r.clone();
       caches.open(VERSION).then(c => c.put(req, copy)).catch(() => {});
       return r;
