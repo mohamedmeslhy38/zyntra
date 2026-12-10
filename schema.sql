@@ -1,4 +1,4 @@
--- Zyntra :: 1) schema + tables
+-- ENGMS :: 1) schema + tables
 create schema if not exists zyntra;
 grant usage on schema zyntra to anon, authenticated;
 
