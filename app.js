@@ -1722,13 +1722,13 @@ function drawPortal() {
     </div>
     <div class="card card-pad mb">
       <div class="flex"><b>مجموعاتي</b><span class="spacer"></span><span class="muted small">${PT.groups.length}</span></div>
-      <div class="mt-s">${PT.groups.length ? PT.groups.map(g => `<div class="p-line"><b>${esc(g.name)}</b><span class="t-sub">${esc(g.time_from || '')}${g.time_to ? ' - ' + esc(g.time_to) : ''}</span></div>`).join('') : '<div class="muted small">لسه مش مسجل في مجموعة</div>'}</div>
+      <div class="mt-s">${PT.groups.length ? PT.groups.map(g => `<div class="p-line"><b>${esc(g.name)}</b><span class="t-sub" dir="ltr">${esc(g.time_from || '')}${g.time_to ? ' - ' + esc(g.time_to) : ''}</span></div>`).join('') : '<div class="muted small">لسه مش مسجل في مجموعة</div>'}</div>
     </div>
     <div class="card card-pad">
       <div class="flex"><b>آخر الدرجات</b><span class="spacer"></span><a class="btn btn-sm" href="#" id="goScores">الكل</a></div>
       <div class="mt-s">${PT.scores.length ? PT.scores.slice(0, 3).map(sc0 => {
         const ex = PT.exams.find(e => e.id === sc0.exam_id) || {};
-        return `<div class="p-line"><b>${esc(ex.title || 'امتحان')}</b><span class="badge blue">${money(sc0.score)} / ${money(ex.max_score)}</span></div>`;
+        return `<div class="p-line"><b>${esc(ex.title || 'امتحان')}</b><span class="badge blue" dir="ltr">${money(sc0.score)} / ${money(ex.max_score)}</span></div>`;
       }).join('') : '<div class="muted small">لسه مفيش درجات</div>'}</div>
     </div>`;
     const gs = $('#goScores'); if (gs) gs.onclick = e => { e.preventDefault(); PT.tab = 'scores'; $$('#pTabs button').forEach(x => x.classList.toggle('on', x.dataset.t === 'scores')); drawPortal(); };
