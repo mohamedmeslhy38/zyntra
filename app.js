@@ -134,6 +134,11 @@ const yName = id => { const y = byId(S.refs?.years, id); return y ? y.name : '';
 const studentsOfGroup = gid => (S.refs?.enrollments || []).filter(e => e.group_id === gid).map(e => byId(S.refs.students, e.student_id)).filter(Boolean);
 const groupsOfStudent = sid => (S.refs?.enrollments || []).filter(e => e.student_id === sid).map(e => byId(S.refs.groups, e.group_id)).filter(Boolean);
 const currency = () => S.settings?.currency || 'جنيه';
+const SUPPORT_WA = '201068664775';
+const supportLink = msg => 'https://wa.me/' + SUPPORT_WA + '?text=' + encodeURIComponent(msg || '');
+const logoBox = size => S.settings?.logo_url
+  ? '<img src="' + esc(S.settings.logo_url) + '" alt="" style="width:' + size + 'px;height:' + size + 'px;object-fit:contain;border-radius:11px;background:#fff;border:1px solid #e6eefc">'
+  : '<div class="brand-mark">Z</div>';
 
 async function log(action, detail) {
   try {
@@ -270,7 +275,8 @@ function gateScreen() {
       <div class="flex mt-s"><span class="muted small">الباقة</span><span class="spacer"></span><b>${esc(t.plan || '—')}</b></div>
       <div class="flex mt-s"><span class="muted small">آخر يوم</span><span class="spacer"></span><b>${t.sub_end ? fmtDate(t.sub_end) : '—'}</b></div>
     </div>
-    <p class="small muted mt">للتجديد كلم إدارة Zyntra: ${esc(S.settings?.phone || '')}</p>
+    <a class="btn btn-primary btn-block mt" href="${supportLink('مرحبًا، عايز أجدد اشتراك سنتر ' + (t.name || '') + ' في Zyntra')}" target="_blank" rel="noopener">تجديد على واتساب</a>
+    <p class="small muted mt">أو كلم إدارة Zyntra: <span dir="ltr">+${SUPPORT_WA}</span></p>
     <button class="btn btn-block mt" id="out2">تسجيل الخروج</button>
   </div></div>`;
   $('#out2').onclick = async () => { await sb.auth.signOut(); location.reload(); };
@@ -292,6 +298,7 @@ const NAV = [
   { k: 'reports', t: 'التقارير', i: 'chart' },
   { k: 'staff', t: 'الفريق', i: 'staff' },
   { k: 'settings', t: 'الإعدادات', i: 'gear' },
+  { k: 'plan', t: 'باقتي', i: 'store' },
   { k: 'activity', t: 'سجل العمليات', i: 'list' }
 ];
 function renderShell() {
@@ -301,7 +308,7 @@ function renderShell() {
   $('#app').innerHTML = `
   <div class="shell">
     <aside class="sidebar">
-      <div class="brand"><div class="brand-mark">Z</div><div><div class="brand-name">Zyntra</div><div class="brand-sub">${esc(S.tenant?.name || 'إدارة النظام')}</div></div></div>
+      <div class="brand">${logoBox(38)}<div><div class="brand-name">${esc(S.settings?.center_name || S.tenant?.name || 'Zyntra')}</div><div class="brand-sub">Zyntra · ${esc(S.tenant?.name || 'إدارة النظام')}</div></div></div>
       <nav class="nav">${navHtml}${superHtml}</nav>
       <div class="side-foot">
         <div class="side-user"><div class="avatar">${esc((S.member?.name || S.user?.email || '؟').slice(0, 1))}</div><div style="min-width:0"><b>${esc(S.member?.name || S.user?.email || '')}</b><span>${roleLabel(S.role)}</span></div></div>
@@ -329,7 +336,7 @@ function setNav(k) { $$('[data-nav]').forEach(a => a.classList.toggle('on', a.da
 
 async function route() {
   const key = (location.hash.replace(/^#\/?/, '').split('?')[0]) || 'dashboard';
-  const titles = { dashboard: 'لوحة التحكم', students: 'الطلاب', groups: 'المجموعات', attendance: 'الحضور', qr: 'مسح الكارت', payments: 'المدفوعات', expenses: 'المصروفات', exams: 'الامتحانات', salaries: 'المرتبات', reports: 'التقارير', staff: 'الفريق', settings: 'الإعدادات', activity: 'سجل العمليات', tenants: 'السناتر', more: 'المزيد' };
+  const titles = { dashboard: 'لوحة التحكم', students: 'الطلاب', groups: 'المجموعات', attendance: 'الحضور', qr: 'مسح الكارت', payments: 'المدفوعات', expenses: 'المصروفات', exams: 'الامتحانات', salaries: 'المرتبات', reports: 'التقارير', staff: 'الفريق', settings: 'الإعدادات', plan: 'باقتي', activity: 'سجل العمليات', tenants: 'السناتر', more: 'المزيد' };
   setNav(key);
   if ($('#pageTitle')) $('#pageTitle').textContent = titles[key] || 'Zyntra';
   if (S.tenant && S.tenant.plan !== 'owner' && (S.tenant.status === 'suspended' || (S.tenant.sub_end && daysBetween(S.tenant.sub_end, todayISO()) > 0))) {
@@ -353,6 +360,7 @@ async function route() {
     else if (key === 'reports') await viewReports();
     else if (key === 'staff') await viewStaff();
     else if (key === 'settings') await viewSettings();
+    else if (key === 'plan') await viewPlan();
     else if (key === 'activity') await viewActivity();
     else if (key === 'tenants') await viewTenants();
     else await viewDashboard();
@@ -625,7 +633,7 @@ async function viewStudents() {
     const arr = list || refs.students.filter(s => s.active);
     const html = '<div class="print-grid">' + arr.map(s => `
       <div class="card-print"><div class="qr">${qrSvg(s.code, 3)}</div>
-      <div><div class="nm">${esc(s.name)}</div><div class="meta">${esc(S.tenant?.name || '')}</div><div class="meta">${esc(yName(s.year_id))}</div><div class="meta" style="font-weight:800;color:#2563eb">${esc(s.code)}</div></div></div>`).join('') + '</div>';
+      <div>${S.settings?.logo_url ? '<img src="' + esc(S.settings.logo_url) + '" alt="" style="height:28px;max-width:90px;object-fit:contain;display:block;margin-bottom:4px">' : ''}<div class="nm">${esc(s.name)}</div><div class="meta">${esc(S.settings?.center_name || S.tenant?.name || '')}</div><div class="meta">${esc(yName(s.year_id))}</div><div class="meta" style="font-weight:800;color:#2563eb">${esc(s.code)}</div></div></div>`).join('') + '</div>';
     printHtml(html);
   }
 
@@ -1007,7 +1015,10 @@ async function viewPayments() {
   function receipt(p) {
     const s = byId(refs.students, p.student_id);
     const html = `<div class="receipt">
-      <div style="text-align:center;margin-bottom:10px"><div style="font-weight:800;font-size:18px">${esc(S.tenant?.name || '')}</div><div style="font-size:12px;color:#64748b">${esc(S.settings?.phone || '')} ${esc(S.settings?.address || '')}</div></div>
+      <div style="text-align:center;margin-bottom:10px">
+        ${S.settings?.logo_url ? '<img src="' + esc(S.settings.logo_url) + '" alt="" style="height:52px;max-width:160px;object-fit:contain;margin-bottom:6px">' : ''}
+        <div style="font-weight:800;font-size:18px">${esc(S.settings?.center_name || S.tenant?.name || '')}</div>
+        <div style="font-size:12px;color:#64748b">${esc(S.settings?.phone || '')} ${esc(S.settings?.address || '')}</div></div>
       <div style="border-top:1px dashed #cbd5e1;border-bottom:1px dashed #cbd5e1;padding:8px 0;margin-bottom:10px;text-align:center;font-weight:800">إيصال دفع</div>
       <div style="display:flex;justify-content:space-between;margin:4px 0"><span>الطالب</span><b>${esc(s?.name || '')}</b></div>
       <div style="display:flex;justify-content:space-between;margin:4px 0"><span>المجموعة</span><b>${esc(gName(p.group_id))}</b></div>
@@ -1493,6 +1504,18 @@ async function viewSettings() {
   <div class="grid g2">
     <div class="card"><div class="card-head"><h2>بيانات السنتر</h2></div><div class="card-pad">
       <label class="f"><span>اسم السنتر</span><input class="input" id="setName" value="${esc(st.center_name || S.tenant?.name || '')}"></label>
+      <div class="f"><span>لوجو السنتر</span>
+        <div class="flex" style="gap:12px;align-items:center;margin-top:6px">
+          <div id="logoPrev" style="width:64px;height:64px;border-radius:14px;border:1px solid #e6eefc;background:#fff;display:grid;place-items:center;overflow:hidden">
+            ${st.logo_url ? '<img src="' + esc(st.logo_url) + '" style="width:100%;height:100%;object-fit:contain">' : '<span class="muted small">بدون</span>'}
+          </div>
+          <div>
+            <button class="btn btn-sm" id="logoPick">اختيار صورة</button>
+            ${st.logo_url ? '<button class="btn btn-sm btn-danger" id="logoDel">شيل</button>' : ''}
+            <div class="small muted" style="margin-top:4px">صورة مربعة أفضل. هتتصغّر أوتوماتيك وتظهر في الواجهة والإيصالات.</div>
+          </div>
+        </div>
+      </div>
       <div class="row"><label class="f flex-1"><span>رقم الموبايل</span><input class="input" id="setPhone" value="${esc(st.phone || '')}" dir="ltr"></label>
       <label class="f flex-1"><span>العملة</span><input class="input" id="setCur" value="${esc(st.currency || 'EGP')}"></label></div>
       <label class="f"><span>العنوان</span><input class="input" id="setAddr" value="${esc(st.address || '')}"></label>
@@ -1517,6 +1540,45 @@ async function viewSettings() {
       ${(rows || []).map(r => `<div class="flex" style="padding:6px 0;border-bottom:1px solid #f1f5fb"><span class="flex-1">${esc(r.name)}</span><button class="btn btn-sm btn-danger" data-del="${table}" data-id="${r.id}">${ic('trash')}</button></div>`).join('') || '<span class="muted small">فاضي</span>'}
     </div></div>`;
   }
+  async function saveSettings(patch) {
+    if (S.settings) await must(db.from('settings').update(patch).eq('tenant_id', S.tenant.id));
+    else await must(db.from('settings').insert({ tenant_id: S.tenant.id, ...patch }));
+    await loadRefs(true);
+  }
+  $('#logoPick').onclick = () => {
+    const inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = 'image/*';
+    inp.onchange = () => {
+      const f = inp.files && inp.files[0];
+      if (!f) return;
+      const rd = new FileReader();
+      rd.onload = () => {
+        const img = new Image();
+        img.onload = async () => {
+          const max = 400;
+          const r = Math.min(1, max / Math.max(img.width, img.height));
+          const w = Math.max(1, Math.round(img.width * r)), h = Math.max(1, Math.round(img.height * r));
+          const cv = document.createElement('canvas');
+          cv.width = w; cv.height = h;
+          const cx = cv.getContext('2d');
+          cx.fillStyle = '#ffffff'; cx.fillRect(0, 0, w, h);
+          cx.drawImage(img, 0, 0, w, h);
+          const data = cv.toDataURL('image/jpeg', 0.86);
+          try {
+            await saveSettings({ logo_url: data });
+            toast('تم حفظ اللوجو', 'ok');
+            await viewSettings();
+          } catch (e) { toast(e.message || 'حصل خطأ', 'bad'); }
+        };
+        img.src = String(rd.result);
+      };
+      rd.readAsDataURL(f);
+    };
+    inp.click();
+  };
+  $('#logoDel') && ($('#logoDel').onclick = async () => {
+    try { await saveSettings({ logo_url: null }); toast('اتشال', 'ok'); await viewSettings(); } catch (e) { toast(e.message, 'bad'); }
+  });
   $('#saveSet').onclick = async () => {
     const payload = { center_name: $('#setName').value.trim(), phone: $('#setPhone').value.trim(), currency: $('#setCur').value.trim() || 'EGP', address: $('#setAddr').value.trim(), late_after_minutes: Number($('#setLate').value || 10) };
     try {
@@ -1658,6 +1720,48 @@ async function viewTenants() {
    boot
    ============================================================ */
 /* ============================================================
+   My plan (center owner)
+   ============================================================ */
+async function viewPlan() {
+  const t = S.tenant || {};
+  const isOwnerPlan = t.plan === 'owner';
+  const end = t.sub_end || t.trial_ends || null;
+  const left = end ? -daysBetween(todayISO(), end) : null;
+  const overdue = end ? daysBetween(end, todayISO()) > 0 : false;
+  const st = t.status === 'suspended' ? { t: 'موقوف', c: 'bad' }
+    : (overdue ? { t: 'متأخر', c: 'bad' }
+    : (t.status === 'trial' ? { t: 'تجريبي', c: 'warn' } : { t: 'نشط', c: 'ok' }));
+  const planName = ({ owner: 'باقة المالك', trial: 'تجريبي', basic: 'أساسية', pro: 'متقدمة', yearly: 'سنوية' })[t.plan] || t.plan || '—';
+  $('#view').innerHTML = `
+  <div class="grid g2">
+    <div class="card card-pad">
+      <div class="flex" style="align-items:center;gap:12px">
+        ${logoBox(52)}
+        <div><b style="font-size:17px">${esc(S.settings?.center_name || t.name || '')}</b><div class="t-sub">${esc(planName)}</div></div>
+        <div class="spacer"></div>
+        <span class="badge ${st.c}">${st.t}</span>
+      </div>
+      <div class="mt">
+        <div class="p-line"><span class="muted small">الباقة</span><b>${esc(planName)}</b></div>
+        <div class="p-line"><span class="muted small">حالة الاشتراك</span><b>${st.t}</b></div>
+        <div class="p-line"><span class="muted small">آخر يوم</span><b>${end ? fmtDate(end) : (isOwnerPlan ? 'بدون انتهاء' : '—')}</b></div>
+        <div class="p-line"><span class="muted small">المتبقي</span><b>${end ? (overdue ? 'انتهى من ' + Math.abs(left) + ' يوم' : left + ' يوم') : '—'}</b></div>
+        <div class="p-line"><span class="muted small">قيمة الاشتراك</span><b>${money(t.amount)} ${esc(currency())}</b></div>
+      </div>
+      <a class="btn btn-primary btn-block mt" target="_blank" rel="noopener"
+         href="${supportLink('مرحبًا، عايز أجدد اشتراك سنتر ' + (t.name || '') + ' في Zyntra')}">تجديد على واتساب</a>
+    </div>
+    <div class="card card-pad">
+      <b>إيه اللي في النظام؟</b>
+      <div class="mt-s">
+        ${['طلاب وكروت QR وحضور بالكاميرا', 'مجموعات وحصص ومدرسين ومساعدين', 'مدفوعات وإيصالات ومصروفات وكاش فلو', 'متأخرين في الدفع ورسايل واتساب جاهزة', 'امتحانات ودرجات ومرتبات (شهري أو بالحصة)', 'بوابة للطالب وولي الأمر + تقارير'].map(x => `<div class="p-line"><span>${x}</span><span class="badge ok">✓</span></div>`).join('')}
+      </div>
+      <p class="small muted mt">البيانات بتتنسخ احتياطي كل يوم على السيرفر. للدعم الفني كلمنا على واتساب <span dir="ltr">+${SUPPORT_WA}</span>.</p>
+    </div>
+  </div>`;
+}
+
+/* ============================================================
    Student / parent portal
    ============================================================ */
 const PT = { tab: 'overview', stu: null, enr: [], groups: [], sessions: [], att: [], pays: [], scores: [], exams: [], loaded: false };
@@ -1666,7 +1770,7 @@ async function renderPortal() {
   $('#app').innerHTML = `
   <div class="portal">
     <div class="p-head">
-      <div class="brand"><div class="brand-mark">Z</div><div><div class="brand-name">${esc(S.tenant?.name || 'Zyntra')}</div><div class="brand-sub">بوابة ${S.role === 'parent' ? 'ولي الأمر' : 'الطالب'}</div></div></div>
+      <div class="brand">${logoBox(38)}<div><div class="brand-name">${esc(S.settings?.center_name || S.tenant?.name || 'Zyntra')}</div><div class="brand-sub">بوابة ${S.role === 'parent' ? 'ولي الأمر' : 'الطالب'}</div></div></div>
       <div class="spacer"></div>
       <button class="btn btn-sm" id="pOut">${ic('logout')} خروج</button>
     </div>

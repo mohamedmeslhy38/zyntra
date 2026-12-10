@@ -214,3 +214,7 @@ table.tbl tr:hover td{background:#fafcff}
 .p-stat small{font-size:11px;color:var(--muted)}
 .p-line{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid #f1f5fb}
 .p-line:last-child{border-bottom:0}
+
+/* ---------- plan page ---------- */
+#logoPrev img{display:block}
+.brand img{flex:0 0 auto}
