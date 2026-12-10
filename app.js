@@ -134,6 +134,26 @@ const yName = id => { const y = byId(S.refs?.years, id); return y ? y.name : '';
 const studentsOfGroup = gid => (S.refs?.enrollments || []).filter(e => e.group_id === gid).map(e => byId(S.refs.students, e.student_id)).filter(Boolean);
 const groupsOfStudent = sid => (S.refs?.enrollments || []).filter(e => e.student_id === sid).map(e => byId(S.refs.groups, e.group_id)).filter(Boolean);
 const currency = () => S.settings?.currency || 'جنيه';
+const DEV = { name: 'Eng. Mohamed Meselhy', phone: '01068664775', wa: '201068664775' };
+const devWa = msg => 'https://wa.me/' + DEV.wa + '?text=' + encodeURIComponent(msg || 'أهلًا، محتاج مساعدة في نظام ENGMS');
+function devLinks() {
+  return `<a href="${devWa()}" target="_blank" rel="noopener">${ic('wa')} واتساب</a><span>·</span><a href="tel:${DEV.phone}" dir="ltr">${DEV.phone}</a><span>·</span><a href="#/contact">تواصل مع المطور</a>`;
+}
+function contactCard() {
+  return `<div class="card card-pad">
+    <div class="flex" style="gap:14px;align-items:center;margin-bottom:10px">
+      <div class="avatar" style="width:52px;height:52px;font-size:20px;flex:0 0 auto">M</div>
+      <div><div style="font-weight:800;font-size:17px">${DEV.name}</div><div class="small muted">مطوّر نظام ENGMS</div></div>
+    </div>
+    <p class="small" style="line-height:1.95;margin:0 0 12px">ENGMS نظام لإدارة السناتر التعليمية: طلاب ومجموعات، حضور بالـQR، مدفوعات وإيصالات ومصروفات وكاش فلو، امتحانات ودرجات، مرتبات، ورسائل واتساب لولي الأمر. عربي بالكامل، بيشتغل على الموبايل، وبيتثبت كتطبيق من المتصفح.</p>
+    <div class="grid g2" style="gap:10px;margin:0 0 12px">
+      <a class="btn btn-primary" href="${devWa()}" target="_blank" rel="noopener" style="justify-content:center">${ic('wa')} كلّمنا على واتساب</a>
+      <a class="btn" href="tel:${DEV.phone}" dir="ltr" style="justify-content:center">${DEV.phone}</a>
+    </div>
+    <div class="small muted">للدعم الفني أو أي استفسار عن الاشتراك، كلّمنا على واتساب في أي وقت.</div>
+    <div class="mt"><a class="btn btn-block" href="#/request" style="justify-content:center">اطلب اشتراك لسنترك</a></div>
+  </div>`;
+}
 const SUPPORT_WA = '201068664775';
 const supportLink = msg => 'https://wa.me/' + SUPPORT_WA + '?text=' + encodeURIComponent(msg || '');
 const logoBox = size => S.settings?.logo_url
@@ -163,6 +183,7 @@ function authScreen(mode, err) {
       <button class="btn btn-primary btn-block" type="submit">${isLogin ? 'دخول' : 'إنشاء الحساب'}</button>
     </form>
     <div class="auth-switch">${isLogin ? 'معندكش حساب؟ <a href="#" id="toSignup">إنشاء حساب</a>' : 'عندك حساب؟ <a href="#" id="toLogin">تسجيل الدخول</a>'}</div>
+    <div class="auth-dev">${devLinks()}<span>·</span><a href="#/request">اطلب اشتراك</a></div>
   </div></div>`;
   $('#authForm').onsubmit = async e => {
     e.preventDefault();
@@ -194,7 +215,12 @@ function authScreen(mode, err) {
 
 async function start() {
   const { data: { session } } = await sb.auth.getSession();
-  if (!session) return authScreen('login');
+  const pub = (location.hash.replace(/^#\/?/, '').split('?')[0]) || '';
+  if (!session) {
+    if (pub === 'request') return requestScreen();
+    if (pub === 'contact') return publicContact();
+    return authScreen('login');
+  }
   S.user = session.user;
   let acc;
   try { acc = await must(db.rpc('my_access')); }
@@ -330,6 +356,14 @@ function renderShell() {
         </div>
       </div>
       <div class="content" id="view"></div>
+      <div class="app-foot">
+        <div>ENGMS · نظام إدارة السناتر</div>
+        <div class="flex" style="gap:8px;align-items:center;flex-wrap:wrap">
+          <span>تواصل مع المطور: <b>${DEV.name}</b> · <span dir="ltr">${DEV.phone}</span></span>
+          <a class="btn btn-sm" href="${devWa()}" target="_blank" rel="noopener">${ic('wa')} واتساب</a>
+          <a class="btn btn-sm" href="#/contact">تفاصيل</a>
+        </div>
+      </div>
     </div>
     <nav class="mobile-nav">${mobile.map(n => `<a href="#/${n.k}" data-nav="${n.k}">${ic(n.i)}<span>${n.t}</span></a>`).join('')}<a href="#/more" data-nav="more">${ic('list')}<span>المزيد</span></a></nav>
   </div>`;
@@ -342,7 +376,7 @@ function setNav(k) { $$('[data-nav]').forEach(a => a.classList.toggle('on', a.da
 
 async function route() {
   const key = (location.hash.replace(/^#\/?/, '').split('?')[0]) || 'dashboard';
-  const titles = { console: 'لوحة المالك', dashboard: 'لوحة التحكم', students: 'الطلاب', groups: 'المجموعات', attendance: 'الحضور', qr: 'مسح الكارت', payments: 'المدفوعات', expenses: 'المصروفات', exams: 'الامتحانات', salaries: 'المرتبات', reports: 'التقارير', staff: 'الفريق', settings: 'الإعدادات', plan: 'باقتي', activity: 'سجل العمليات', tenants: 'السناتر', more: 'المزيد' };
+  const titles = { contact: 'تواصل مع المطور', console: 'لوحة المالك', dashboard: 'لوحة التحكم', students: 'الطلاب', groups: 'المجموعات', attendance: 'الحضور', qr: 'مسح الكارت', payments: 'المدفوعات', expenses: 'المصروفات', exams: 'الامتحانات', salaries: 'المرتبات', reports: 'التقارير', staff: 'الفريق', settings: 'الإعدادات', plan: 'باقتي', activity: 'سجل العمليات', tenants: 'السناتر', more: 'المزيد' };
   setNav(key);
   if ($('#pageTitle')) $('#pageTitle').textContent = titles[key] || 'ENGMS';
   if (S.tenant && S.tenant.plan !== 'owner' && (S.tenant.status === 'suspended' || (S.tenant.sub_end && daysBetween(S.tenant.sub_end, todayISO()) > 0))) {
@@ -351,6 +385,7 @@ async function route() {
   const view = $('#view');
   if (!view) return;
   if (key === 'more') return viewMore();
+  if (key === 'contact') { if ($('#pageTitle')) $('#pageTitle').textContent = 'تواصل مع المطور'; return viewContact(); }
   if (!can(key) && key !== 'tenants' && key !== 'console') { view.innerHTML = '<div class="empty">مالكش صلاحية للصفحة دي</div>'; return; }
   view.innerHTML = '<div class="empty">جار التحميل…</div>';
   try {
@@ -377,7 +412,7 @@ async function route() {
 }
 function viewMore() {
   const items = NAV.filter(n => can(n.k));
-  $('#view').innerHTML = '<div class="grid g2">' + items.map(n => `<a class="card card-pad" href="#/${n.k}" style="display:flex;align-items:center;gap:12px;color:inherit"><div class="ico" style="width:38px;height:38px;border-radius:11px;background:#eef4ff;color:#2563eb;display:grid;place-items:center">${ic(n.i)}</div><b>${n.t}</b></a>`).join('') + (S.isSuper ? `<a class="card card-pad" href="#/tenants" style="display:flex;align-items:center;gap:12px;color:inherit"><b>السناتر</b></a>` : '') + '</div>';
+  $('#view').innerHTML = '<div class="grid g2">' + items.map(n => `<a class="card card-pad" href="#/${n.k}" style="display:flex;align-items:center;gap:12px;color:inherit"><div class="ico" style="width:38px;height:38px;border-radius:11px;background:#eef4ff;color:#2563eb;display:grid;place-items:center">${ic(n.i)}</div><b>${n.t}</b></a>`).join('') + (S.isSuper ? `<a class="card card-pad" href="#/tenants" style="display:flex;align-items:center;gap:12px;color:inherit"><b>السناتر</b></a>` : '') + `<a class="card card-pad" href="#/contact" style="display:flex;align-items:center;gap:12px;color:inherit"><b>تواصل مع المطور</b></a>` + '</div>';
 }
 function printHtml(html) {
   $('#print-root').innerHTML = html;
@@ -1888,7 +1923,7 @@ async function viewActivity() {
    لوحة المالك (Super Admin Console) — منفصلة تمامًا عن شاشات السنتر
    كل الداتا بتيجي من RPCs بتتحقق من الدور على السيرفر
    ============================================================ */
-const CONSOLE = { tab: 'overview', q: '', sort: 'new', ov: null, tenants: [], codes: [], log: [], validDays: 14 };
+const CONSOLE = { tab: 'overview', q: '', sort: 'new', ov: null, tenants: [], codes: [], log: [], leads: [], validDays: 14 };
 const PLAN_LABEL = { basic: 'أساسي', pro: 'متقدم', owner: 'مالك النظام' };
 const MONTH_OPTS = [1, 2, 3, 6, 12, 24];
 
@@ -1992,7 +2027,115 @@ async function ownerBackup() {
   }
 }
 
-async function viewConsole() {
+/* ============================================================
+   طلبات الاشتراك (عام) + تواصل مع المطور
+   ============================================================ */
+function newLeads() { return (CONSOLE.leads || []).filter(l => l.status === 'new').length; }
+
+function viewContact() {
+  $('#view').innerHTML = `<div style="max-width:760px">${contactCard()}</div>`;
+}
+
+function publicContact() {
+  $('#app').innerHTML = `
+  <div class="auth-wrap"><div class="auth-card" style="max-width:520px">
+    <div class="auth-logo"><img class="brand-mark-img" src="logo-mark.png" alt="ENGMS"><div><div class="brand-name">ENGMS</div><div class="brand-sub">تواصل مع المطور</div></div></div>
+    ${contactCard()}
+    <div class="auth-switch"><a href="#/">رجوع لتسجيل الدخول</a></div>
+  </div></div>`;
+}
+
+function requestScreen() {
+  $('#app').innerHTML = `
+  <div class="auth-wrap"><div class="auth-card" style="max-width:540px">
+    <div class="auth-logo"><img class="brand-mark-img" src="logo-mark.png" alt="ENGMS"><div><div class="brand-name">ENGMS</div><div class="brand-sub">اطلب اشتراك</div></div></div>
+    <h1 class="auth-h">اطلب اشتراك لسنترك</h1>
+    <p class="auth-p">اكتب بيانات سنترك، وهنكلمك على واتساب بالكود وخطوات التشغيل.</p>
+    <form id="reqForm">
+      <label class="f"><span>اسم السنتر</span><input class="input" name="center" required maxlength="120" placeholder="مثال: سنتر النخبة"></label>
+      <label class="f"><span>اسم صاحب السنتر</span><input class="input" name="owner" required maxlength="80" placeholder="الاسم بالكامل"></label>
+      <label class="f"><span>رقم الموبايل (واتساب)</span><input class="input" name="phone" dir="ltr" required placeholder="01xxxxxxxxx"></label>
+      <div class="row">
+        <label class="f flex-1"><span>عدد الطلاب المتوقع</span><input class="input" type="number" name="students" min="1" max="100000" placeholder="مثال: 120"></label>
+        <label class="f flex-1"><span>المحافظة / المدينة</span><input class="input" name="city" maxlength="60" placeholder="مثال: المنصورة"></label>
+      </div>
+      <label class="f"><span>ملاحظات</span><textarea class="input" name="notes" maxlength="1000" placeholder="أي تفاصيل تحب تضيفها"></textarea></label>
+      <button class="btn btn-primary btn-block" type="submit">ابعت الطلب</button>
+    </form>
+    <div class="auth-switch"><a href="#/">عندك حساب؟ سجّل الدخول</a></div>
+    <div class="auth-dev">${devLinks()}</div>
+  </div></div>`;
+  $('#reqForm').onsubmit = async e => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const btn = e.target.querySelector('button'); btn.disabled = true; btn.textContent = '...';
+    const center = String(f.get('center') || '').trim();
+    try {
+      await must(db.rpc('request_subscription', {
+        p_center: center, p_owner: String(f.get('owner') || '').trim(), p_phone: String(f.get('phone') || '').trim(),
+        p_students: Number(f.get('students') || 0), p_city: String(f.get('city') || '').trim(), p_notes: String(f.get('notes') || '').trim()
+      }));
+      $('#app').innerHTML = `
+      <div class="auth-wrap"><div class="auth-card center" style="max-width:520px">
+        <div class="auth-logo" style="justify-content:center"><img class="brand-mark-img" src="logo-mark.png" alt="ENGMS"></div>
+        <h1 class="auth-h">وصلنا طلبك</h1>
+        <p class="auth-p">هنراجع الطلب ونتواصل معاك على واتساب بالكود وخطوات التفعيل في أقرب وقت.</p>
+        <a class="btn btn-primary btn-block" href="${devWa('أهلًا، بعت طلب اشتراك لسنتر ' + center + ' على ENGMS')}" target="_blank" rel="noopener">${ic('wa')} كلّمنا على واتساب</a>
+        <div class="auth-switch"><a href="#/">رجوع لتسجيل الدخول</a></div>
+        <div class="auth-dev">${devLinks()}</div>
+      </div></div>`;
+    } catch (err) {
+      const msg = String(err.message || '');
+      const say = msg.includes('too_many_requests') ? 'بعتّ طلبات كتير — استنى شوية وجرب تاني'
+        : msg.includes('phone_required') ? 'رقم الموبايل مش صح'
+        : msg.includes('center_required') ? 'اكتب اسم السنتر'
+        : msg.includes('too_long') ? 'في خانة أطول من المسموح'
+        : (msg || 'حصل خطأ — جرب تاني');
+      toast(say, 'bad');
+      btn.disabled = false; btn.textContent = 'ابعت الطلب';
+    }
+  };
+}
+
+function drawLeads() {
+  const list = CONSOLE.leads || [];
+  const ST = { new: ['جديد', 'bad'], replied: ['تم الرد', 'ok'], closed: ['مقفول', ''] };
+  $('#cPanel').innerHTML = `
+  <div class="flex mb" style="gap:8px;flex-wrap:wrap">
+    <span class="small muted">${list.length} طلب · ${newLeads()} جديد</span>
+    <div class="spacer"></div>
+    <a class="btn btn-sm" href="#/request" target="_blank" rel="noopener">صفحة الطلب</a>
+    <button class="btn btn-sm" id="ldRefresh">تحديث</button>
+  </div>
+  <div class="card"><div class="tbl-wrap"><table class="tbl"><thead><tr>
+    <th>السنتر</th><th>صاحبه</th><th>طلاب متوقع</th><th>المكان</th><th>الحالة</th><th>التاريخ</th><th>الكود</th><th></th>
+  </tr></thead><tbody>
+  ${list.length ? list.map(l => {
+    const b = ST[l.status] || [l.status || '', ''];
+    return `<tr>
+      <td><div class="t-name">${esc(l.center_name)}</div><div class="t-sub">${esc(l.notes || '')}</div></td>
+      <td><div>${esc(l.owner_name || '—')}</div><div class="t-sub" dir="ltr">${esc(l.phone)}</div></td>
+      <td class="small">${l.students_expected || '—'}</td>
+      <td class="small">${esc(l.city || '—')}</td>
+      <td><span class="badge ${b[1]}">${b[0]}</span>${l.replied_at ? '<div class="t-sub">' + fmtDate(String(l.replied_at).slice(0, 10)) + '</div>' : ''}</td>
+      <td class="small">${fmtDate(String(l.created_at).slice(0, 10))}</td>
+      <td class="small">${l.code ? '<span dir="ltr">' + esc(l.code) + '</span>' : '—'}</td>
+      <td style="white-space:nowrap">
+        ${l.tenant_id ? '' : `<button class="btn btn-sm btn-primary" data-mk="${l.id}">اعمل كود</button>`}
+        ${l.code ? `<a class="btn btn-sm" target="_blank" rel="noopener" href="${codeWa({ code: l.code, tenant_name: l.center_name, owner_name: l.owner_name, phone: l.phone, months: l.code_months || 1, expires_at: l.code_expires })}">${ic('wa')} ابعت الكود</a>` : ''}
+        ${l.status !== 'closed' ? `<button class="btn btn-sm" data-st="closed" data-id="${l.id}">قفل</button>` : `<button class="btn btn-sm" data-st="new" data-id="${l.id}">إرجاع</button>`}
+      </td></tr>`;
+  }).join('') : '<tr><td colspan="8" class="empty">مفيش طلبات لسه — الصفحة العامة: ' + esc(location.origin + location.pathname) + '#/request</td></tr>'}
+  </tbody></table></div></div>`;
+  $('#ldRefresh').onclick = () => viewConsole();
+  $$('#cPanel [data-mk]').forEach(b => b.onclick = () => newSubscriber(list.find(x => x.id === b.dataset.mk)));
+  $$('#cPanel [data-st]').forEach(b => b.onclick = async () => {
+    try { await must(db.rpc('admin_lead_status', { p_id: b.dataset.id, p_status: b.dataset.st })); await viewConsole(); toast('اتحدّث', 'ok'); }
+    catch (e) { toast(e.message, 'bad'); }
+  });
+}
+
+
   if (!S.isSuper) { $('#view').innerHTML = '<div class="empty">الصفحة دي لصاحب النظام بس</div>'; return; }
   $('#view').innerHTML = '<div class="empty">جار التحميل…</div>';
   try { await loadConsole(); } catch (e) { $('#view').innerHTML = '<div class="card card-pad"><b>حصل خطأ</b><div class="muted small mt-s">' + esc(e.message || String(e)) + '</div></div>'; return; }
@@ -2000,17 +2143,19 @@ async function viewConsole() {
 }
 
 async function loadConsole() {
-  const [ov, tenants, codes, log, cfg] = await Promise.all([
+  const [ov, tenants, codes, log, cfg, leads] = await Promise.all([
     must(db.rpc('admin_overview')),
     must(db.rpc('admin_tenants')),
     must(db.rpc('admin_codes', { p_tenant: null })),
     must(db.rpc('admin_log_list', { p_limit: 120 })),
-    must(db.rpc('admin_config'))
+    must(db.rpc('admin_config')),
+    must(db.rpc('admin_leads')).catch(() => [])
   ]);
   CONSOLE.ov = ov || {};
   CONSOLE.tenants = tenants || [];
   CONSOLE.codes = codes || [];
   CONSOLE.log = log || [];
+  CONSOLE.leads = leads || [];
   CONSOLE.validDays = Number((cfg && cfg.code_valid_days) || 14);
 }
 
@@ -2038,8 +2183,8 @@ function drawConsole() {
     <div class="stat"><div class="ico">${ic('list')}</div><div><div class="k">أكواد متاحة</div><div class="v">${o.open_codes || 0}</div></div></div>
   </div>
   <div class="flex mb" style="gap:6px;flex-wrap:wrap">
-    ${[['tenants', 'السناتر'], ['codes', 'الأكواد'], ['log', 'السجل'], ['overview', 'ملخص']].map(([k, t]) =>
-      `<button class="btn btn-sm ${CONSOLE.tab === k ? 'btn-primary' : ''}" data-tab="${k}">${t}</button>`).join('')}
+    ${[['tenants', 'السناتر'], ['leads', 'الطلبات'], ['codes', 'الأكواد'], ['log', 'السجل'], ['overview', 'ملخص']].map(([k, t]) =>
+      `<button class="btn btn-sm ${CONSOLE.tab === k ? 'btn-primary' : ''}" data-tab="${k}">${t}${k === 'leads' && newLeads() ? ' <span class="badge bad">' + newLeads() + '</span>' : ''}</button>`).join('')}
   </div>
   <div id="cPanel"></div>`;
   $('#cNew').onclick = newSubscriber;
@@ -2047,7 +2192,8 @@ function drawConsole() {
   $('#cCfg').onclick = configModal;
   $('#cBackup').onclick = ownerBackup;
   $$('#view [data-tab]').forEach(b => b.onclick = () => { CONSOLE.tab = b.dataset.tab; drawConsole(); });
-  if (CONSOLE.tab === 'codes') drawCodes();
+  if (CONSOLE.tab === 'leads') drawLeads();
+  else if (CONSOLE.tab === 'codes') drawCodes();
   else if (CONSOLE.tab === 'log') drawLog();
   else if (CONSOLE.tab === 'overview') drawSummary();
   else drawTenants();
@@ -2188,14 +2334,15 @@ function configModal() {
   };
 }
 
-function newSubscriber() {
+function newSubscriber(lead) {
   const m = modal(`
-    <div class="modal-head"><h3>مشترك جديد</h3><button class="x" data-close>×</button></div>
+    <div class="modal-head"><h3>${lead ? 'مشترك جديد من طلب: ' + esc(lead.center_name || '') : 'مشترك جديد'}</h3><button class="x" data-close>×</button></div>
     <div class="modal-body">
-      <label class="f"><span>اسم السنتر</span><input class="input" id="nsName" placeholder="مثال: سنتر النخبة"></label>
+      ${lead ? '<p class="small muted" style="margin:0 0 10px">البيانات متعبّاة من الطلب — راجعها، اختار المدة، وولّد الكود.</p>' : ''}
+      <label class="f"><span>اسم السنتر</span><input class="input" id="nsName" placeholder="مثال: سنتر النخبة" value="${esc(lead ? (lead.center_name || '') : '')}"></label>
       <div class="row">
-        <label class="f flex-1"><span>اسم صاحبه</span><input class="input" id="nsOwner" placeholder="الاسم بالكامل"></label>
-        <label class="f flex-1"><span>الموبايل (واتساب)</span><input class="input" id="nsPhone" dir="ltr" placeholder="01xxxxxxxxx"></label>
+        <label class="f flex-1"><span>اسم صاحبه</span><input class="input" id="nsOwner" placeholder="الاسم بالكامل" value="${esc(lead ? (lead.owner_name || '') : '')}"></label>
+        <label class="f flex-1"><span>الموبايل (واتساب)</span><input class="input" id="nsPhone" dir="ltr" placeholder="01xxxxxxxxx" value="${esc(lead ? (lead.phone || '') : '')}"></label>
       </div>
       <div class="row">
         <label class="f flex-1"><span>الباقة</span><select class="input" id="nsPlan">
@@ -2204,7 +2351,7 @@ function newSubscriber() {
           ${MONTH_OPTS.map(x => `<option value="${x}" ${x === 1 ? 'selected' : ''}>${monthsLabel(x)}</option>`).join('')}</select></label>
         <label class="f flex-1"><span>المبلغ</span><input class="input" type="number" id="nsAmount" value="0"></label>
       </div>
-      <label class="f"><span>ملاحظات</span><input class="input" id="nsNotes" placeholder="اختياري"></label>
+      <label class="f"><span>ملاحظات</span><input class="input" id="nsNotes" placeholder="اختياري" value="${esc(lead ? [lead.city, lead.students_expected ? lead.students_expected + ' طالب' : '', lead.notes].filter(Boolean).join(' · ') : '')}"></label>
       <div class="card card-pad" id="nsSummary" style="background:#f5f9ff;border-color:#dbe8ff"></div>
     </div>
     <div class="modal-foot"><button class="btn btn-primary" id="nsSave">حفظ وتوليد كود</button><button class="btn" data-close>إلغاء</button></div>`);
@@ -2231,6 +2378,10 @@ function newSubscriber() {
         p_status: 'pending',
         p_notes: m.querySelector('#nsNotes').value.trim()
       }));
+      if (lead) {
+        try { await must(db.rpc('admin_lead_link', { p_id: lead.id, p_tenant: r.tenant_id, p_code: r.code, p_months: r.months, p_expires: addDaysISO(CONSOLE.validDays) })); }
+        catch (e) { console.warn(e); }
+      }
       await viewConsole();
       codeCard({ code: r.code, tenant_name: name, owner_name: m.querySelector('#nsOwner').value.trim(), phone: m.querySelector('#nsPhone').value.trim(), months: r.months, expires_at: addDaysISO(CONSOLE.validDays) });
     } catch (e) { toast(e.message, 'bad'); btn.disabled = false; }
@@ -2563,6 +2714,11 @@ function drawPortal() {
   }
 }
 
-window.addEventListener('hashchange', () => { stopScan(); route(); });
+window.addEventListener('hashchange', async () => {
+  stopScan();
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return start();
+  route();
+});
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopScan(); });
 start();
